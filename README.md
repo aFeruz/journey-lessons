@@ -9,7 +9,7 @@ When you let Claude build or fix something (often in auto mode), the code works,
 - **Practice**: multiple-choice questions (why / problem / verify / *what would you do if…* / concept), an ordering task and incident-style scenarios.
 - **Words**: English terms from the work, with translations.
 
-Every lesson is saved as a `.journey.json` file and a **self-contained HTML quiz page** (works offline, progress is kept in the browser). It can also be sent to the [Journey](https://voxy.uz) study app.
+Every lesson is saved as a `.journey.json` file and a **self-contained HTML quiz page** (works offline, progress is kept in the browser). With a key from the [Journey](https://voxy.uz) study app, it is saved instead as an **encrypted `.journey` file that only your Journey app can open**. The plugin sends nothing over the network.
 
 Lessons are written in **Uzbek** (default), **Russian** or **English**. Questions are always also given in simple English, the way an interviewer would ask them.
 
@@ -29,18 +29,17 @@ Restart Claude Code (or run `/reload-plugins`). Settings: `/plugin configure jou
 | Setting | Default | Meaning |
 |---|---|---|
 | `language` | `uz` | `uz`, `ru` or `en` |
-| `output_dir` | `~/journey-lessons` | where lesson files and HTML pages go |
+| `output_dir` | `~/journey-lessons` | where lessons are saved |
 | `auto_trigger` | `true` | write a lesson automatically after a task |
 | `min_files` | `3` | how many changed files start an automatic lesson |
-| `journey_url` | empty | your Journey server (e.g. `https://voxy.uz`); empty = local only |
-| `journey_token` | empty | personal `jl_…` token from Journey → Settings → Claude plugin (kept in the system keychain) |
+| `journey_key` | empty | `jlk1_…` key from Journey → Settings → Claude plugin; set → lessons are saved encrypted for Journey only |
 
 ## Use
 
 - **Automatic**: when a session has changed at least `min_files` files, Claude writes a lesson before it finishes. If you keep working in the same session, the next lesson updates the same file.
 - **By hand**: `/journey-lessons:lesson [focus]`
 - **Quick quiz in the terminal**: `/journey-lessons:quiz [pack id]` asks up to 5 questions from the latest lesson.
-- Open `~/journey-lessons/<id>.html` in a browser for the full lesson.
+- The full lesson: open `~/journey-lessons/<id>.html` in a browser, or, with a Journey key, import `~/journey-lessons/<id>.journey` in Journey → "Loyiha darslari" (on a phone: send the file to it and pick it there).
 
 ## Per-project settings
 
@@ -53,12 +52,22 @@ Put `.journey-lessons.json` in a project root:
 | Key | Effect |
 |---|---|
 | `"enabled": false` | no automatic lessons in this project (you can still ask for one) |
-| `"upload": false` | lessons stay on this computer (for confidential work) |
 | `"language": "ru"` | lesson language for this project |
+
+## Encrypted lessons for Journey
+
+The Journey app makes a key pair. Its public half is the `jlk1_…` key you give the plugin; the private half never leaves Journey. Each lesson is encrypted with a fresh one-time key (ECDH P-256 → HKDF-SHA-256 → AES-256-GCM, WebCrypto), so:
+
+- only the Journey app with that key can open a `.journey` file; the plugin itself cannot read it back;
+- the plain file Claude wrote is deleted once the encrypted one is saved, and no HTML page is made;
+- a changed or damaged file does not open.
+
+The quiz command cannot read encrypted lessons; it works with the lesson Claude just wrote in the same conversation.
 
 ## Privacy
 
-- Nothing leaves your computer unless you set `journey_url` and `journey_token`; then lesson files are sent only to that server.
+- The plugin makes no network requests: lessons are only saved in `output_dir`.
+- Claude Code keeps its own conversation history on your computer, and the lesson is written in that conversation.
 - The validator rejects lessons that contain things that look like secrets (private keys, tokens, passwords, `user:pass@` URLs). Claude is told to use placeholders and to keep code excerpts short.
 - The plugin collects no telemetry.
 
@@ -68,10 +77,10 @@ Put `.journey-lessons.json` in a project root:
 |---|---|
 | Lesson writing instructions | `plugin/skills/lesson/` |
 | Terminal quiz | `plugin/skills/quiz/` |
-| Tracks changed files, validates and saves lessons, uploads | `plugin/scripts/track.mjs` (PostToolUse hook) |
+| Tracks changed files, validates, encrypts and saves lessons | `plugin/scripts/track.mjs` (PostToolUse hook) |
 | Asks for a lesson when enough files changed | `plugin/scripts/stop.mjs` (Stop hook) |
-| Retries queued uploads | `plugin/scripts/session-start.mjs` (SessionStart hook) |
 | Format and validator | `plugin/scripts/lib/lesson-pack.mjs` |
+| Encryption (shared with the Journey app) | `plugin/scripts/lib/sealed.mjs` |
 | HTML page | `plugin/scripts/render-html.mjs` |
 
 Tests: `npm test`.

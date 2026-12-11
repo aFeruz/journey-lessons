@@ -9,7 +9,7 @@ Claude biror narsani qurib yoki tuzatib bergach (koʻpincha auto mode'da), kod i
 - **Mashqlar**: variantli savollar (nega? / muammo / tekshiruv / *agar shunday boʻlsa nima qilardingiz?* / tushuncha), tartiblash va incident-vaziyatlar.
 - **Soʻzlar**: ishdagi inglizcha atamalar tarjimasi bilan.
 
-Har bir dars `.journey.json` fayl va **oʻzi yetarli HTML quiz sahifasi** sifatida saqlanadi (internetsiz ishlaydi, progress brauzerda). Xohlasangiz [Journey](https://voxy.uz) ilovasiga ham yuboriladi.
+Har bir dars `.journey.json` fayl va **oʻzi yetarli HTML quiz sahifasi** sifatida saqlanadi (internetsiz ishlaydi, progress brauzerda). [Journey](https://voxy.uz) ilovasidan olingan kalit berilsa, dars oʻrniga **faqat sizning Journey ilovangiz ocha oladigan shifrlangan `.journey` fayl** boʻlib saqlanadi. Plugin internetga hech narsa yubormaydi.
 
 Til: **oʻzbekcha** (standart), **ruscha** yoki **inglizcha**. Savollar har doim sodda inglizchada ham beriladi — intervyudagidek.
 
@@ -27,18 +27,17 @@ Claude Code'ni qayta ishga tushiring (yoki `/reload-plugins`). Sozlamalar: `/plu
 | Sozlama | Standart | Maʼnosi |
 |---|---|---|
 | `language` | `uz` | `uz`, `ru` yoki `en` |
-| `output_dir` | `~/journey-lessons` | dars fayllari va HTML sahifalar papkasi |
+| `output_dir` | `~/journey-lessons` | darslar saqlanadigan papka |
 | `auto_trigger` | `true` | ish tugagach darsni oʻzi yozsin |
 | `min_files` | `3` | nechta fayl oʻzgarganda avtomatik dars |
-| `journey_url` | boʻsh | Journey serveringiz (masalan `https://voxy.uz`); boʻsh = faqat kompyuterda |
-| `journey_token` | boʻsh | Journey → Sozlamalar → Claude plugin dagi `jl_…` token (tizim keychain'ida saqlanadi) |
+| `journey_key` | boʻsh | Journey → Sozlamalar → Claude plugin dagi `jlk1_…` kalit; berilsa — darslar faqat Journey uchun shifrlanadi |
 
 ## Ishlatish
 
 - **Avtomatik**: sessiyada kamida `min_files` ta fayl oʻzgarsa, Claude ishni tugatishdan oldin dars yozadi. Shu sessiyada ishni davom ettirsangiz, keyingi dars oʻsha faylni yangilaydi.
 - **Qoʻlda**: `/journey-lessons:lesson [nimaga eʼtibor]`
 - **Terminalda tezkor quiz**: `/journey-lessons:quiz [pack id]` — oxirgi darsdan 5 tagacha savol.
-- Toʻliq dars: brauzerda `~/journey-lessons/<id>.html`.
+- Toʻliq dars: brauzerda `~/journey-lessons/<id>.html`; kalit berilgan boʻlsa — `~/journey-lessons/<id>.journey` faylini Journey → "Loyiha darslari" → Import orqali oching (telefonda: faylni telefonga yuborib, oʻsha yerda tanlang).
 
 ## Loyiha sozlamalari
 
@@ -47,12 +46,22 @@ Loyiha ildizida `.journey-lessons.json`:
 | Kalit | Natija |
 |---|---|
 | `"enabled": false` | bu loyihada avtomatik dars yoʻq (qoʻlda soʻrash mumkin) |
-| `"upload": false` | darslar faqat kompyuterda qoladi (maxfiy ish uchun) |
 | `"language": "ru"` | shu loyiha uchun til |
+
+## Journey uchun shifrlangan darslar
+
+Journey ilovasi kalit juftligini yaratadi. Ochiq yarmi — plugin'ga beriladigan `jlk1_…` kalit; yopiq yarmi Journey'dan chiqmaydi. Har bir dars yangi bir martalik kalit bilan shifrlanadi (ECDH P-256 → HKDF-SHA-256 → AES-256-GCM, WebCrypto), shuning uchun:
+
+- `.journey` faylni faqat oʻsha kalitli Journey ilovasi ochadi; plugin ham uni qayta oʻqiy olmaydi;
+- shifrlangan fayl saqlangach, Claude yozgan ochiq fayl oʻchiriladi, HTML sahifa yaratilmaydi;
+- oʻzgartirilgan yoki buzilgan fayl ochilmaydi.
+
+Terminal quiz shifrlangan darsni oʻqiy olmaydi: u shu suhbatda yozilgan dars boʻyicha savol beradi.
 
 ## Maxfiylik
 
-- `journey_url` va `journey_token` sozlanmaguncha hech narsa kompyuterdan chiqmaydi; sozlansa — faqat oʻsha serverga yuboriladi.
+- Plugin internetga hech qanday soʻrov yubormaydi: darslar faqat `output_dir` ga saqlanadi.
+- Claude Code suhbat tarixini kompyuteringizda oʻzi saqlaydi, dars esa shu suhbatda yoziladi.
 - Validator secret'ga oʻxshagan narsali darsni rad etadi (private key, token, parol, `user:pass@` URL). Claude'ga placeholder ishlatish va kodni qisqa keltirish buyurilgan.
 - Plugin hech qanday telemetriya yigʻmaydi.
 

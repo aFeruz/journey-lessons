@@ -1,4 +1,4 @@
-// Small JSON state files under the plugin data dir: per-session file tracking and the upload outbox.
+// Small JSON state files under the plugin data dir: which files each session changed and its lesson pack.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -23,7 +23,7 @@ const safeId = (/** @type {string} */ id) => String(id).replace(/[^A-Za-z0-9_-]/
 
 /**
  * @typedef {{ sessionId: string, cwd: string, files: string[], promptedAt: number,
- *   packId: string | null, packPath: string | null, updatedAt: string }} SessionState
+ *   packId: string | null, packPath: string | null, revision: number, sealed: boolean, updatedAt: string }} SessionState
  */
 
 /** @param {string} dataDir @param {string} sessionId */
@@ -41,6 +41,8 @@ export function loadSession(dataDir, sessionId, cwd) {
     promptedAt: Number.isInteger(s?.promptedAt) ? s.promptedAt : 0,
     packId: typeof s?.packId === 'string' ? s.packId : null,
     packPath: typeof s?.packPath === 'string' ? s.packPath : null,
+    revision: Number.isInteger(s?.revision) ? s.revision : 0,
+    sealed: s?.sealed === true,
     updatedAt: s?.updatedAt ?? new Date().toISOString(),
   }
 }
@@ -73,28 +75,4 @@ function safeList(dir) {
   } catch {
     return []
   }
-}
-
-/** @param {string} dataDir */
-export function outboxDir(dataDir) {
-  return path.join(dataDir, 'outbox')
-}
-
-/** @param {string} dataDir @param {{id: string}} pack */
-export function enqueue(dataDir, pack) {
-  writeJsonAtomic(path.join(outboxDir(dataDir), `${safeId(pack.id)}.json`), pack)
-}
-
-/** @param {string} dataDir @param {string} id */
-export function dequeue(dataDir, id) {
-  fs.rmSync(path.join(outboxDir(dataDir), `${safeId(id)}.json`), { force: true })
-}
-
-/** @param {string} dataDir @returns {{file: string, pack: any}[]} */
-export function queued(dataDir) {
-  const dir = outboxDir(dataDir)
-  return safeList(dir)
-    .filter((f) => f.endsWith('.json'))
-    .map((f) => ({ file: path.join(dir, f), pack: readJson(path.join(dir, f), null) }))
-    .filter((x) => x.pack && typeof x.pack.id === 'string')
 }

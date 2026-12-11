@@ -8,7 +8,7 @@ argument-hint: "[what to focus on]"
 
 Turn this session's work into a **lesson** the user studies later: what was built, **why** each choice was made, which **problems** appeared and how they were fixed, how the result was **verified**, and **what-if** questions with answer options. The user must be able to own and defend this change in a code review or a job interview after studying it.
 
-Settings: language `${user_config.language}`, lesson folder `${user_config.output_dir}`, plugin data `${CLAUDE_PLUGIN_DATA}`.
+Settings: language `${user_config.language}`, lesson folder `${user_config.output_dir}`.
 If the user gave a focus (`$ARGUMENTS`), weight topics and items toward it.
 
 Everything needed is on this page: the plugin's own files sit outside the project, so work from here rather than opening them.
@@ -25,19 +25,17 @@ Everything needed is on this page: the plugin's own files sit outside the projec
    - the **evidence** for each: a file path, a command, an error message.
    Done when every changed file is explained by a decision, a problem fix or a step in your record.
 
-3. **Topics.** Pick 2–5 topics: the concepts the user needs to understand this change (a library, a pattern, a failure mode), named generally (`jpa-n-plus-one`, not `fix-order-page`). Matching Journey questions for `topics[].related` come from:
-   `node "${CLAUDE_PLUGIN_ROOT}/scripts/related.mjs" --data "${CLAUDE_PLUGIN_DATA}" <keyword> <keyword>`
-   Use only slugs it prints. `NO_INDEX`, `NO_MATCH`, or a command that cannot run → leave `related` out and go on.
+3. **Topics.** Pick 2–5 topics: the concepts the user needs to understand this change (a library, a pattern, a failure mode), named generally (`jpa-n-plus-one`, not `fix-order-page`). Clear, general titles let the Journey app find its own related questions.
    Done when each topic has a key, a title and a one-line summary.
 
 4. **Items.** Write the timeline, topic explanations, items and words by the **Writing rules** and the **Language guide** below, in the shape of **Format**.
    Done when the pack meets every count in the size and category tables and every WHY/PROBLEM/VERIFY item has `evidence` from your record.
 
-5. **Write.** Save the pack with the Write tool as `<id>.journey.json` in your scratchpad directory (if you have none, in the lesson folder). A hook validates it, saves a copy and an HTML page in the lesson folder, and uploads it to Journey when that is configured. If the hook reports problems, fix every one and write the file again.
-   An existing pack for this session (the Stop hook names it): read it, keep `id` and all existing item slugs, add the new work, increase `revision`, update `updatedAt`.
+5. **Write.** Save the pack with the Write tool as `<id>.journey.json` in your scratchpad directory (if you have none, in the lesson folder). A hook validates it and saves it in the lesson folder: with a Journey key, as an encrypted `<id>.journey` file only the user's Journey app can open (the plain file is removed); without one, as JSON plus an HTML page. If the hook reports problems, fix every one and write the file again.
+   An existing pack for this session (the Stop hook names it): keep `id` and all existing item slugs, add the new work, increase `revision`, update `updatedAt`. A plain pack you read back; an encrypted one you write again in full from this conversation.
    Done when the hook reports the pack as valid.
 
-6. **Tell the user**, in the lesson language, in 3–5 lines: the topics, the number of questions, the HTML page path, where it went (Journey or local only, as the hook said), and that `/journey-lessons:quiz` asks a few of the questions right here. Then repeat any question you had asked the user before the lesson.
+6. **Tell the user**, in the lesson language, in 3–5 lines: the topics, the number of questions, the saved file as the hook named it (encrypted → import it in Journey → "Loyiha darslari"; plain → open the HTML page), and that `/journey-lessons:quiz` asks a few of the questions right here. Then repeat any question you had asked the user before the lesson.
 
 ## Format (v1)
 
@@ -58,7 +56,6 @@ One UTF-8 JSON file named `<id>.journey.json`. The hook's validator is the autho
   ],
   "topics": [                                      // 1–8; every topic gets at least one item
     { "key": "jpa-n-plus-one", "title": "…", "summary": "one line", "explanation": "markdown ≤ 12000 chars",
-      "related": ["n-plus-one-problem"],           // optional, ≤ 5, only slugs related.mjs printed
       "sources": [{ "label": "…", "url": "https://…" }] }            // optional
   ],
   "items": [                                       // 1–40
@@ -141,7 +138,7 @@ Topic `explanation` (150–400 words): the concept in general, then how this pro
 
 ### Safety
 
-The lesson may leave the computer (HTML file, Journey upload), so it holds only what is safe to share: placeholders for configuration (`${DB_PASSWORD}`, `<api-key>`), example data instead of personal or customer data, `<internal-host>` instead of internal hostnames or IPs. Code excerpts keep to the lines that teach (≤ 25).
+The lesson may be shared (an HTML page, a file sent to a phone), so it holds only what is safe to share: placeholders for configuration (`${DB_PASSWORD}`, `<api-key>`), example data instead of personal or customer data, `<internal-host>` instead of internal hostnames or IPs. Code excerpts keep to the lines that teach (≤ 25).
 
 ## Language guide
 

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expandHome } from './lib/config.mjs'
 import { parsePack } from './lib/lesson-pack.mjs'
+import { SEALED_EXT } from './lib/sealed.mjs'
 
 /** @param {string} outDir @param {string} [ref] @returns {string | null} */
 export function findPack(outDir, ref) {
@@ -32,6 +33,16 @@ export function findPack(outDir, ref) {
     }
   }
   return best
+}
+
+/** Are there sealed lessons (for `ref`, or any)? @param {string} outDir @param {string} [ref] */
+export function hasSealed(outDir, ref) {
+  if (ref) return fs.existsSync(path.join(outDir, `${ref}${SEALED_EXT}`)) || ref.endsWith(SEALED_EXT)
+  try {
+    return fs.readdirSync(outDir).some((f) => f.endsWith(SEALED_EXT))
+  } catch {
+    return false
+  }
 }
 
 /** @param {import('./lib/lesson-pack.d.mts').LessonPack} pack */
@@ -63,6 +74,10 @@ function main(argv) {
   }
   const dir = path.resolve(expandHome(out))
   const file = findPack(dir, ref)
+  if (!file && hasSealed(dir, ref)) {
+    console.log(JSON.stringify({ error: 'sealed', message: `the lessons in ${dir} are encrypted for the Journey app; only the app can open them` }))
+    return 1
+  }
   if (!file) {
     console.log(JSON.stringify({ error: `no lesson pack found in ${dir}${ref ? ` for "${ref}"` : ''}` }))
     return 1

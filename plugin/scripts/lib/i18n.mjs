@@ -19,11 +19,8 @@ export const STRINGS = {
     generated: 'Claude Code + journey-lessons bilan yaratildi',
     hook: {
       saved: (n, path) => `journey-lessons: dars saqlandi (${n} ta savol) → ${path}`,
-      sent: (host) => `journey-lessons: ${host} ga yuborildi — Journey → Loyiha darslari`,
-      queued: 'journey-lessons: tarmoq yoʻq — dars navbatga qoʻyildi, keyingi sessiyada yuboriladi',
-      unauthorized: 'journey-lessons: token notoʻgʻri yoki bekor qilingan (401) — /plugin configure orqali yangilang',
-      rejected: (msg) => `journey-lessons: server darsni qabul qilmadi: ${msg}`,
-      flushed: (n) => `journey-lessons: navbatdagi ${n} ta dars yuborildi`,
+      sealed: (n, path) => `journey-lessons: dars shifrlab saqlandi (${n} ta savol) → ${path} — Journey → Loyiha darslari → Import`,
+      badKey: 'journey-lessons: journey_key notoʻgʻri (jlk1_ bilan boshlanadi) — dars saqlanmadi. Kalitni Journey → Sozlamalar → Claude plugin’dan qayta nusxalang: /plugin configure',
     },
   },
   ru: {
@@ -43,11 +40,8 @@ export const STRINGS = {
     generated: 'Создано в Claude Code + journey-lessons',
     hook: {
       saved: (n, path) => `journey-lessons: урок сохранён (${n} вопросов) → ${path}`,
-      sent: (host) => `journey-lessons: отправлено на ${host} — Journey → Уроки проектов`,
-      queued: 'journey-lessons: нет сети — урок в очереди, отправится в следующей сессии',
-      unauthorized: 'journey-lessons: токен неверный или отозван (401) — обновите через /plugin configure',
-      rejected: (msg) => `journey-lessons: сервер не принял урок: ${msg}`,
-      flushed: (n) => `journey-lessons: отправлено уроков из очереди: ${n}`,
+      sealed: (n, path) => `journey-lessons: урок зашифрован и сохранён (${n} вопросов) → ${path} — Journey → Уроки проектов → Импорт`,
+      badKey: 'journey-lessons: неверный journey_key (начинается с jlk1_) — урок не сохранён. Скопируйте ключ в Journey → Настройки → Claude plugin: /plugin configure',
     },
   },
   en: {
@@ -67,11 +61,8 @@ export const STRINGS = {
     generated: 'Made with Claude Code + journey-lessons',
     hook: {
       saved: (n, path) => `journey-lessons: lesson saved (${n} questions) → ${path}`,
-      sent: (host) => `journey-lessons: sent to ${host} — Journey → Project lessons`,
-      queued: 'journey-lessons: offline — lesson queued, it will be sent in the next session',
-      unauthorized: 'journey-lessons: token is wrong or revoked (401) — update it with /plugin configure',
-      rejected: (msg) => `journey-lessons: the server did not accept the lesson: ${msg}`,
-      flushed: (n) => `journey-lessons: sent ${n} queued lesson(s)`,
+      sealed: (n, path) => `journey-lessons: lesson encrypted and saved (${n} questions) → ${path} — Journey → Project lessons → Import`,
+      badKey: 'journey-lessons: journey_key is not valid (it starts with jlk1_) — the lesson was not saved. Copy the key again from Journey → Settings → Claude plugin: /plugin configure',
     },
   },
 }

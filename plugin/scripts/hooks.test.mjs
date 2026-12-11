@@ -5,13 +5,14 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { loadConfig, loadProjectConfig } from './lib/config.mjs'
-import { loadSession, queued, saveSession } from './lib/state.mjs'
-import { findPack, quizView } from './latest.mjs'
-import { findRelated } from './related.mjs'
-import { runSessionStart } from './session-start.mjs'
+import { webcrypto } from 'node:crypto'
+import { generateLessonKey, openSealed, parseSealed } from './lib/sealed.mjs'
+import { loadSession, saveSession } from './lib/state.mjs'
+import { findPack, hasSealed, quizView } from './latest.mjs'
 import { decideStop, runStop } from './stop.mjs'
 import { handleToolUse, isInside } from './track.mjs'
-import { flushOutbox, refreshKnowledgeIndex, uploadPack } from './upload.mjs'
+
+const crypto = /** @type {Crypto} */ (/** @type {unknown} */ (webcrypto))
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const EXAMPLE_TEXT = fs.readFileSync(path.join(HERE, '..', 'skills', 'lesson', 'examples', 'example.journey.json'), 'utf8')
@@ -25,23 +26,10 @@ function sandbox() {
     outputDir: path.join(root, 'lessons'),
     autoTrigger: true,
     minFiles: 3,
-    journeyUrl: /** @type {string|null} */ (null),
-    token: /** @type {string|null} */ (null),
+    journeyKey: /** @type {string|null} */ (null),
     dataDir: path.join(root, 'data'),
   }
   return { root, project, cfg }
-}
-
-/** A fake fetch that records calls and answers with `status`, or throws when status is 'down'. */
-function fakeFetch(status, body = '') {
-  const calls = []
-  const fn = async (url, init) => {
-    calls.push({ url, init })
-    if (status === 'down') throw new TypeError('fetch failed')
-    return new Response(body, { status })
-  }
-  fn.calls = calls
-  return fn
 }
 
 const edit = (project, file, session = 's1') => ({
@@ -53,34 +41,32 @@ test('config: defaults, env values and ~ expansion', () => {
   assert.equal(d.language, 'uz')
   assert.equal(d.autoTrigger, true)
   assert.equal(d.minFiles, 3)
-  assert.equal(d.journeyUrl, null)
+  assert.equal(d.journeyKey, null)
   assert.equal(d.outputDir, path.join(os.homedir(), 'journey-lessons'))
   const c = loadConfig({
     CLAUDE_PLUGIN_OPTION_LANGUAGE: 'RU', CLAUDE_PLUGIN_OPTION_AUTO_TRIGGER: 'false', CLAUDE_PLUGIN_OPTION_MIN_FILES: '5',
-    CLAUDE_PLUGIN_OPTION_JOURNEY_URL: 'https://voxy.uz/', CLAUDE_PLUGIN_OPTION_JOURNEY_TOKEN: ' jl_abc ',
+    CLAUDE_PLUGIN_OPTION_JOURNEY_KEY: ' jlk1_abc ',
     CLAUDE_PLUGIN_OPTION_OUTPUT_DIR: '~/x', CLAUDE_PLUGIN_DATA: '/tmp/d',
   })
   assert.equal(c.language, 'ru')
   assert.equal(c.autoTrigger, false)
   assert.equal(c.minFiles, 5)
-  assert.equal(c.journeyUrl, 'https://voxy.uz')
-  assert.equal(c.token, 'jl_abc')
+  assert.equal(c.journeyKey, 'jlk1_abc')
   assert.equal(c.outputDir, path.join(os.homedir(), 'x'))
-  assert.equal(loadConfig({ JOURNEY_URL: 'ftp://x' }).journeyUrl, null)
+  assert.equal(loadConfig({ JOURNEY_KEY: 'jlk1_env' }).journeyKey, 'jlk1_env')
 })
 
 test('project config is found up to the git root', () => {
   const { project } = sandbox()
   const sub = path.join(project, 'a', 'b')
   fs.mkdirSync(sub, { recursive: true })
-  assert.deepEqual(loadProjectConfig(sub), { enabled: true, upload: true, language: null, file: null })
-  fs.writeFileSync(path.join(project, '.journey-lessons.json'), '{"enabled": false, "upload": false, "language": "en"}')
+  assert.deepEqual(loadProjectConfig(sub), { enabled: true, language: null, file: null })
+  fs.writeFileSync(path.join(project, '.journey-lessons.json'), '{"enabled": false, "language": "en"}')
   const c = loadProjectConfig(sub)
   assert.equal(c.enabled, false)
-  assert.equal(c.upload, false)
   assert.equal(c.language, 'en')
   fs.writeFileSync(path.join(project, '.journey-lessons.json'), '{broken')
-  assert.equal(loadProjectConfig(sub).upload, false, 'a broken file never uploads')
+  assert.equal(loadProjectConfig(sub).enabled, true, 'a broken file keeps the defaults')
 })
 
 test('isInside is case-insensitive on Windows and rejects siblings', () => {
@@ -102,8 +88,8 @@ test('track: counts project files once, ignores plans, outside files and lesson 
 
 test('stop: decision matrix', () => {
   const { cfg } = sandbox()
-  const project = { enabled: true, upload: true, language: null, file: null }
-  const session = { sessionId: 's', cwd: '.', files: ['a', 'b', 'c'], promptedAt: 0, packId: null, packPath: null, updatedAt: '' }
+  const project = { enabled: true, language: null, file: null }
+  const session = { sessionId: 's', cwd: '.', files: ['a', 'b', 'c'], promptedAt: 0, packId: null, packPath: null, revision: 0, sealed: false, updatedAt: '' }
   const input = { permission_mode: 'auto' }
   assert.equal(decideStop({ input, cfg, project, session }).block, true)
   assert.equal(decideStop({ input: { stop_hook_active: true }, cfg, project, session }).block, false)
@@ -116,6 +102,10 @@ test('stop: decision matrix', () => {
   assert.equal(again.block, true)
   assert.match(again.reason, /language: ru/)
   assert.match(again.reason, /already exists for this session: \/x\/p\.journey\.json/)
+  const sealed = decideStop({ input, cfg, project, session: { ...session, files: ['a', 'b', 'c', 'd', 'e', 'f'], promptedAt: 3, packId: 'p', packPath: '/x/p.journey', revision: 2, sealed: true } })
+  assert.match(sealed.reason, /id "p", revision 2, saved encrypted/)
+  assert.match(sealed.reason, /"revision": 3/)
+  assert.doesNotMatch(sealed.reason, /read it/)
 })
 
 test('stop: asks once per step of changed files', async () => {
@@ -141,7 +131,7 @@ test('track: an invalid pack goes back to Claude with the problems', async () =>
   assert.equal(fs.existsSync(cfg.outputDir), false)
 })
 
-test('track: a valid pack is saved with an HTML page; upload off → local only', async () => {
+test('track: without a Journey key a valid pack is saved as JSON with an HTML page', async () => {
   const { project, cfg, root } = sandbox()
   const file = path.join(root, 'scratch', 'orders.journey.json')
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -152,68 +142,52 @@ test('track: a valid pack is saved with an HTML page; upload off → local only'
   assert.ok(fs.existsSync(path.join(cfg.outputDir, `${id}.journey.json`)))
   assert.match(fs.readFileSync(path.join(cfg.outputDir, `${id}.html`), 'utf8'), /<!doctype html>/)
   assert.match(out.systemMessage, /dars saqlandi \(11 ta savol\)/)
-  assert.match(out.hookSpecificOutput.additionalContext, /upload is not configured/)
+  assert.match(out.hookSpecificOutput.additionalContext, /HTML page: /)
   const s = loadSession(cfg.dataDir, 's1', project)
   assert.equal(s.packId, id)
   assert.equal(s.promptedAt, 4, 'writing a pack resets the nag counter')
 })
 
-test('track: uploads when configured and the project allows it', async () => {
+test('track: with a Journey key only the sealed file stays, and only the app key opens it', async () => {
   const { project, cfg, root } = sandbox()
-  const on = { ...cfg, journeyUrl: 'https://journey.test', token: 'jl_test' }
+  const key = await generateLessonKey(crypto)
+  const on = { ...cfg, journeyKey: key.publicKey }
+  const id = 'orders-api-20261211-pagination'
+  fs.mkdirSync(on.outputDir, { recursive: true })
+  fs.writeFileSync(path.join(on.outputDir, `${id}.html`), 'old plain page')
+  const file = path.join(root, 'scratch', `${id}.journey.json`)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, EXAMPLE_TEXT)
+
+  const out = await handleToolUse({ session_id: 's1', cwd: project, tool_name: 'Write', tool_input: { file_path: file } }, on)
+  assert.match(out.systemMessage, /dars shifrlab saqlandi \(11 ta savol\)/)
+  assert.deepEqual(fs.readdirSync(on.outputDir), [`${id}.journey`], 'no plain JSON or HTML in the lesson folder')
+  assert.equal(fs.existsSync(file), false, 'the plain file Claude wrote is removed')
+  const sealed = fs.readFileSync(path.join(on.outputDir, `${id}.journey`), 'utf8')
+  for (const plain of ['journey-lesson-pack', 'orders-api', 'pagination', 'OFFSET']) assert.ok(!sealed.includes(plain), `"${plain}" is not readable`)
+  const p = parseSealed(sealed)
+  assert.ok(p.ok)
+  assert.deepEqual(JSON.parse(await openSealed(crypto, key.privateJwk, p.envelope)), JSON.parse(EXAMPLE_TEXT))
+  const other = await generateLessonKey(crypto)
+  await assert.rejects(openSealed(crypto, other.privateJwk, p.envelope))
+
+  const s = loadSession(on.dataDir, 's1', project)
+  assert.deepEqual([s.packId, s.sealed, s.revision], [id, true, 1])
+  assert.ok(hasSealed(on.outputDir))
+  assert.equal(findPack(on.outputDir), null, 'the quiz cannot read sealed lessons')
+})
+
+test('track: a wrong Journey key saves nothing and says so', async () => {
+  const { project, cfg, root } = sandbox()
+  const on = { ...cfg, journeyKey: 'jl_not_a_key' }
   const file = path.join(root, 'p.journey.json')
   fs.writeFileSync(file, EXAMPLE_TEXT)
-  const ok = fakeFetch(200)
-  const out = await handleToolUse({ session_id: 's1', cwd: project, tool_name: 'Write', tool_input: { file_path: file } }, on, { fetchImpl: ok })
-  assert.equal(ok.calls.length, 1)
-  assert.equal(ok.calls[0].url, 'https://journey.test/api/lessons/upload')
-  assert.equal(ok.calls[0].init.headers.Authorization, 'Bearer jl_test')
-  assert.match(out.systemMessage, /journey\.test ga yuborildi/)
-
-  fs.writeFileSync(path.join(project, '.journey-lessons.json'), '{"upload": false}')
-  const never = fakeFetch(200)
-  const out2 = await handleToolUse({ session_id: 's1', cwd: project, tool_name: 'Write', tool_input: { file_path: file } }, on, { fetchImpl: never })
-  assert.equal(never.calls.length, 0)
-  assert.match(out2.hookSpecificOutput.additionalContext, /upload is off for this project/)
-})
-
-test('upload: 401 is reported, network errors and 5xx are queued, 4xx are rejected', async () => {
-  const { cfg } = sandbox()
-  const on = { ...cfg, journeyUrl: 'https://journey.test', token: 'jl_test' }
-  const pack = JSON.parse(EXAMPLE_TEXT)
-  assert.equal((await uploadPack(cfg, pack)).status, 'disabled')
-  assert.equal((await uploadPack(on, pack, { fetchImpl: fakeFetch(401) })).status, 'unauthorized')
-  const rej = await uploadPack(on, pack, { fetchImpl: fakeFetch(413, '{"detail":"too big"}') })
-  assert.deepEqual([rej.status, rej.detail], ['rejected', 'too big'])
-  assert.equal(queued(on.dataDir).length, 0)
-  assert.equal((await uploadPack(on, pack, { fetchImpl: fakeFetch('down') })).status, 'queued')
-  assert.equal((await uploadPack(on, pack, { fetchImpl: fakeFetch(503) })).status, 'queued')
-  assert.equal(queued(on.dataDir).length, 1, 'the same pack is queued once')
-
-  assert.deepEqual(await flushOutbox(on, { fetchImpl: fakeFetch('down') }), { sent: 0, left: 1, rejected: 0 })
-  assert.deepEqual(await flushOutbox(on, { fetchImpl: fakeFetch(201) }), { sent: 1, left: 0, rejected: 0 })
-  assert.equal(queued(on.dataDir).length, 0)
-})
-
-test('session start: flushes the outbox and refreshes the knowledge index weekly', async () => {
-  const { cfg } = sandbox()
-  assert.equal(await runSessionStart(cfg), null, 'nothing to do without Journey')
-  const on = { ...cfg, journeyUrl: 'https://journey.test', token: 'jl_test' }
-  await uploadPack(on, JSON.parse(EXAMPLE_TEXT), { fetchImpl: fakeFetch('down') })
-  const f = fakeFetch(200, 'topic\tslug\tquestion\tquestionUz\njpa\tn-plus-one-problem\tWhat is N+1?\tN+1 nima?\n')
-  const out = await runSessionStart(on, { fetchImpl: f })
-  assert.match(out.systemMessage, /navbatdagi 1 ta dars yuborildi/)
-  assert.ok(fs.readFileSync(path.join(on.dataDir, 'journey-knowledge.tsv'), 'utf8').includes('n-plus-one-problem'))
-  assert.equal(await refreshKnowledgeIndex(on, { fetchImpl: fakeFetch(500) }), 'fresh')
-  assert.equal(await refreshKnowledgeIndex(on, { fetchImpl: fakeFetch(500), now: Date.now() + 8 * 86_400_000 }), 'failed')
-})
-
-test('related: best Journey slugs first', () => {
-  const tsv = 'jpa\tn-plus-one-problem\tWhat is the N+1 problem?\tN+1 nima?\njpa\tlazy-vs-eager\tLazy vs eager fetching?\t\nsql\tpagination-offset-vs-keyset\tOFFSET vs keyset pagination?\t\n'
-  assert.deepEqual(findRelated(tsv, ['pagination']).map((h) => h.slug), ['pagination-offset-vs-keyset'])
-  assert.equal(findRelated(tsv, ['n+1'])[0].slug, 'n-plus-one-problem')
-  assert.equal(findRelated(tsv, ['lazy', 'fetching'])[0].slug, 'lazy-vs-eager')
-  assert.deepEqual(findRelated(tsv, ['zzz']), [])
+  const out = await handleToolUse({ session_id: 's1', cwd: project, tool_name: 'Write', tool_input: { file_path: file } }, on)
+  assert.match(out.systemMessage, /journey_key notoʻgʻri/)
+  assert.match(out.hookSpecificOutput.additionalContext, /NOT saved/)
+  assert.equal(fs.existsSync(on.outputDir), true)
+  assert.deepEqual(fs.readdirSync(on.outputDir), [])
+  assert.ok(fs.existsSync(file), 'the plain file stays so the lesson is not lost')
 })
 
 test('latest: newest pack, quiz questions with what-if first', () => {

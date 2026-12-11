@@ -1,18 +1,20 @@
 #!/usr/bin/env node
 // PostToolUse hook (Write|Edit|MultiEdit|NotebookEdit).
 // 1. Remembers which project files this session changed (the Stop hook uses the count).
-// 2. When Claude writes a *.journey.json lesson pack: validates it (errors go back to Claude), saves a copy
-//    and an HTML page into output_dir, and uploads it to Journey if that is configured.
+// 2. When Claude writes a *.journey.json lesson pack: validates it (errors go back to Claude), then saves it
+//    into output_dir — sealed for the Journey app when a Journey key is set (the plain file is removed),
+//    otherwise as JSON plus a self-contained HTML page. Nothing is sent over the network.
+import { webcrypto } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { loadConfig, loadProjectConfig } from './lib/config.mjs'
+import { loadConfig } from './lib/config.mjs'
 import { readHookInput, runHook } from './lib/hookio.mjs'
 import { t } from './lib/i18n.mjs'
 import { packStats, parsePack } from './lib/lesson-pack.mjs'
+import { decodePublicKey, SEALED_EXT, sealText } from './lib/sealed.mjs'
 import { loadSession, saveSession } from './lib/state.mjs'
 import { renderHtml } from './render-html.mjs'
-import { uploadPack, uploadEnabled } from './upload.mjs'
 
 const TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 export const PACK_RE = /\.journey\.json$/i
@@ -34,16 +36,15 @@ function ignored(/** @type {string} */ rel) {
 /**
  * @param {Record<string, any>} input hook input
  * @param {ReturnType<typeof loadConfig>} cfg
- * @param {{fetchImpl?: typeof fetch}} [opts]
  */
-export async function handleToolUse(input, cfg, opts = {}) {
+export async function handleToolUse(input, cfg) {
   if (!TOOLS.has(input.tool_name)) return null
   const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path
   if (typeof file !== 'string' || !file) return null
   const cwd = input.cwd || process.cwd()
   const sessionId = input.session_id || 'unknown'
 
-  if (PACK_RE.test(file)) return handlePack(path.resolve(cwd, file), { cwd, sessionId, cfg, fetchImpl: opts.fetchImpl })
+  if (PACK_RE.test(file)) return handlePack(path.resolve(cwd, file), { cwd, sessionId, cfg })
 
   const abs = path.resolve(cwd, file)
   if (!isInside(abs, cwd) || isInside(abs, cfg.outputDir) || isInside(abs, cfg.dataDir)) return null
@@ -59,9 +60,9 @@ export async function handleToolUse(input, cfg, opts = {}) {
 
 /**
  * @param {string} file
- * @param {{cwd: string, sessionId: string, cfg: ReturnType<typeof loadConfig>, fetchImpl?: typeof fetch}} ctx
+ * @param {{cwd: string, sessionId: string, cfg: ReturnType<typeof loadConfig>}} ctx
  */
-async function handlePack(file, { cwd, sessionId, cfg, fetchImpl }) {
+async function handlePack(file, { cwd, sessionId, cfg }) {
   let text
   try {
     text = fs.readFileSync(file, 'utf8')
@@ -81,48 +82,64 @@ async function handlePack(file, { cwd, sessionId, cfg, fetchImpl }) {
   }
   const pack = r.pack
   const T = t(pack.language).hook
+  const st = packStats(pack)
+  const kinds = Object.entries(st.byKind).map(([k, n]) => `${k} ${n}`).join(', ')
+  const valid = `journey-lessons: pack "${pack.id}" rev ${pack.revision} is valid — ${st.items} items (${kinds}), ${st.topics} topics.\n`
+  const warnings = r.warnings.length ? `Warnings (fix them if it is quick, then write the file again):\n- ${r.warnings.join('\n- ')}\n` : ''
   fs.mkdirSync(cfg.outputDir, { recursive: true })
-  const jsonOut = path.join(cfg.outputDir, `${pack.id}.journey.json`)
-  const htmlOut = path.join(cfg.outputDir, `${pack.id}.html`)
-  if (path.resolve(file) !== path.resolve(jsonOut)) fs.writeFileSync(jsonOut, JSON.stringify(pack, null, 2) + '\n')
-  fs.writeFileSync(htmlOut, renderHtml(pack))
 
-  const project = loadProjectConfig(cwd)
-  const upload = project.upload && uploadEnabled(cfg)
-    ? await uploadPack(cfg, pack, { fetchImpl })
-    : { status: /** @type {const} */ ('disabled') }
+  /** @type {string} */
+  let saved
+  /** @type {string} */
+  let where
+  /** @type {string} */
+  let userLine
+  if (cfg.journeyKey) {
+    // Sealed for the Journey app: only the encrypted file stays; the plain copies are removed.
+    if (!decodePublicKey(cfg.journeyKey)) {
+      return {
+        systemMessage: T.badKey,
+        hookSpecificOutput: {
+          hookEventName: 'PostToolUse',
+          additionalContext:
+            valid +
+            `It was NOT saved: the configured journey_key is not a Journey key (it starts with jlk1_). The plain file stays at ${file}.\n` +
+            'Tell the user to copy the key again from Journey → Sozlamalar → Claude plugin and set it with /plugin configure, then ask you to write the lesson again.',
+        },
+      }
+    }
+    saved = path.join(cfg.outputDir, `${pack.id}${SEALED_EXT}`)
+    fs.writeFileSync(saved, await sealText(/** @type {Crypto} */ (/** @type {unknown} */ (webcrypto)), cfg.journeyKey, JSON.stringify(pack)))
+    for (const plain of [file, path.join(cfg.outputDir, `${pack.id}.journey.json`), path.join(cfg.outputDir, `${pack.id}.html`)]) {
+      if (path.resolve(plain) !== path.resolve(saved)) fs.rmSync(plain, { force: true })
+    }
+    userLine = T.sealed(pack.items.length, saved)
+    where =
+      `Saved encrypted for the Journey app: ${saved} (the plain file you wrote was removed; nobody but the app can read the lesson, ` +
+      'not even this plugin). The user imports the file in Journey → "Loyiha darslari" → Import.\n'
+  } else {
+    saved = path.join(cfg.outputDir, `${pack.id}.journey.json`)
+    const htmlOut = path.join(cfg.outputDir, `${pack.id}.html`)
+    if (path.resolve(file) !== path.resolve(saved)) fs.writeFileSync(saved, JSON.stringify(pack, null, 2) + '\n')
+    fs.writeFileSync(htmlOut, renderHtml(pack))
+    userLine = T.saved(pack.items.length, htmlOut)
+    where = `Saved: ${saved}\nHTML page: ${htmlOut}\n`
+  }
 
   const s = loadSession(cfg.dataDir, sessionId, cwd)
   s.packId = pack.id
-  s.packPath = jsonOut
+  s.packPath = saved
+  s.revision = pack.revision
+  s.sealed = Boolean(cfg.journeyKey)
   s.promptedAt = Math.max(s.promptedAt, s.files.length)
   saveSession(cfg.dataDir, s)
 
-  const host = cfg.journeyUrl ? new URL(cfg.journeyUrl).host : ''
-  const userLines = [T.saved(pack.items.length, htmlOut)]
-  if (upload.status === 'sent') userLines.push(T.sent(host))
-  else if (upload.status === 'queued') userLines.push(T.queued)
-  else if (upload.status === 'unauthorized') userLines.push(T.unauthorized)
-  else if (upload.status === 'rejected') userLines.push(T.rejected(upload.detail ?? `HTTP ${upload.http}`))
-
-  const st = packStats(pack)
-  const kinds = Object.entries(st.byKind).map(([k, n]) => `${k} ${n}`).join(', ')
-  const uploadNote = {
-    sent: `uploaded to ${host} (the user sees it in Journey → "Loyiha darslari")`,
-    queued: 'upload failed (network); it is queued and will be retried in the next session',
-    unauthorized: 'upload refused: the Journey token is wrong or revoked — tell the user to update it with /plugin configure',
-    rejected: `upload rejected by the server: ${upload.detail ?? ''}`,
-    disabled: project.upload ? 'upload is not configured (local lesson only)' : 'upload is off for this project (.journey-lessons.json)',
-  }[upload.status]
-  const context =
-    `journey-lessons: pack "${pack.id}" rev ${pack.revision} is valid — ${st.items} items (${kinds}), ${st.topics} topics.\n` +
-    `Saved: ${jsonOut}\nHTML page: ${htmlOut}\nUpload: ${uploadNote}.\n` +
-    (r.warnings.length ? `Warnings (fix them if it is quick, then write the file again):\n- ${r.warnings.join('\n- ')}\n` : '') +
-    'Now finish as the lesson skill says: a short summary for the user in the pack language.'
-
   return {
-    systemMessage: userLines.join('\n'),
-    hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: context },
+    systemMessage: userLine,
+    hookSpecificOutput: {
+      hookEventName: 'PostToolUse',
+      additionalContext: valid + where + warnings + 'Now finish as the lesson skill says: a short summary for the user in the pack language.',
+    },
   }
 }
 

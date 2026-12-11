@@ -34,29 +34,27 @@ function num(v, dflt) {
 /**
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {{language: 'uz'|'ru'|'en', outputDir: string, autoTrigger: boolean, minFiles: number,
- *   journeyUrl: string | null, token: string | null, dataDir: string}}
+ *   journeyKey: string | null, dataDir: string}}
  */
 export function loadConfig(env = process.env) {
   const o = (/** @type {string} */ k) => env[`CLAUDE_PLUGIN_OPTION_${k}`]
   const lang = (o('LANGUAGE') ?? '').trim().toLowerCase()
-  const url = (o('JOURNEY_URL') ?? env.JOURNEY_URL ?? '').trim().replace(/\/+$/, '')
-  const token = (o('JOURNEY_TOKEN') ?? env.JOURNEY_TOKEN ?? '').trim()
+  const key = (o('JOURNEY_KEY') ?? env.JOURNEY_KEY ?? '').trim()
   return {
     language: lang === 'ru' || lang === 'en' || lang === 'uz' ? lang : DEFAULTS.language,
     outputDir: path.resolve(expandHome(o('OUTPUT_DIR')?.trim() || DEFAULTS.outputDir)),
     autoTrigger: bool(o('AUTO_TRIGGER'), DEFAULTS.autoTrigger),
     minFiles: Math.max(1, num(o('MIN_FILES'), DEFAULTS.minFiles)),
-    journeyUrl: /^https?:\/\/[^\s]+$/.test(url) ? url : null,
-    token: token || null,
+    journeyKey: key || null,
     dataDir: path.resolve(expandHome(env.CLAUDE_PLUGIN_DATA?.trim() || '~/.journey-lessons')),
   }
 }
 
 /**
  * Per-project settings in `.journey-lessons.json` (in the project folder or a parent up to the git root).
- * { "enabled": false } — no automatic lessons; { "upload": false } — keep lessons local; { "language": "ru" }.
+ * { "enabled": false } — no automatic lessons; { "language": "ru" } — lesson language for this project.
  * @param {string} cwd
- * @returns {{enabled: boolean, upload: boolean, language: 'uz'|'ru'|'en' | null, file: string | null}}
+ * @returns {{enabled: boolean, language: 'uz'|'ru'|'en' | null, file: string | null}}
  */
 export function loadProjectConfig(cwd) {
   let dir = path.resolve(cwd || '.')
@@ -68,12 +66,11 @@ export function loadProjectConfig(cwd) {
         const lang = typeof j.language === 'string' ? j.language.toLowerCase() : null
         return {
           enabled: j.enabled !== false,
-          upload: j.upload !== false,
           language: lang === 'uz' || lang === 'ru' || lang === 'en' ? lang : null,
           file,
         }
       } catch {
-        return { enabled: true, upload: false, language: null, file } // broken file: be safe, don't upload
+        return { enabled: true, language: null, file }
       }
     }
     if (fs.existsSync(path.join(dir, '.git'))) break
@@ -81,5 +78,5 @@ export function loadProjectConfig(cwd) {
     if (parent === dir) break
     dir = parent
   }
-  return { enabled: true, upload: true, language: null, file: null }
+  return { enabled: true, language: null, file: null }
 }

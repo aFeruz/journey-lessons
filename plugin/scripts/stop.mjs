@@ -4,7 +4,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { loadConfig, loadProjectConfig } from './lib/config.mjs'
 import { readHookInput, runHook } from './lib/hookio.mjs'
-import { loadSession, saveSession } from './lib/state.mjs'
+import { cleanupSessions, loadSession, saveSession } from './lib/state.mjs'
 
 /**
  * Pure decision, easy to test.
@@ -27,7 +27,12 @@ export function decideStop({ input, cfg, project, session }) {
     `journey-lessons: this session changed ${changed} file(s) (for example: ${sample}).`,
     `Before you finish, use the \`journey-lessons:lesson\` skill to write a lesson pack about this work for the user (language: ${language}).`,
   ]
-  if (session.packId && session.packPath) {
+  if (session.packId && session.sealed) {
+    lines.push(
+      `A pack already exists for this session: id "${session.packId}", revision ${session.revision}, saved encrypted for the Journey app (it cannot be read back). ` +
+        `Write the whole pack again from this conversation: same id, the same slugs for the items you keep, "revision": ${session.revision + 1}, a new "updatedAt", plus items about the new work.`,
+    )
+  } else if (session.packId && session.packPath) {
     lines.push(
       `A pack already exists for this session: ${session.packPath} (id "${session.packId}"). ` +
         'Update it: read it, keep the same id and the existing item slugs, increase "revision", update "updatedAt", and add items about the new work.',
@@ -42,6 +47,7 @@ export function decideStop({ input, cfg, project, session }) {
 
 export function runStop(input = readHookInput(), cfg = loadConfig()) {
   const cwd = input.cwd || process.cwd()
+  cleanupSessions(cfg.dataDir)
   const session = loadSession(cfg.dataDir, input.session_id || 'unknown', cwd)
   const d = decideStop({ input, cfg, project: loadProjectConfig(cwd), session })
   if (!d.block) return null
