@@ -1,0 +1,352 @@
+{
+  "format": "journey-lesson-pack",
+  "version": 1,
+  "language": "uz",
+  "id": "orders-api-20261211-pagination",
+  "revision": 1,
+  "createdAt": "2026-12-11T15:40:00+05:00",
+  "updatedAt": "2026-12-11T15:40:00+05:00",
+  "generator": "journey-lessons 1.0.0",
+  "project": {
+    "name": "orders-api",
+    "stack": [
+      "Java 21",
+      "Spring Boot 3.5",
+      "Spring Data JPA",
+      "PostgreSQL 17",
+      "Testcontainers"
+    ]
+  },
+  "task": {
+    "title": "Buyurtmalar roʻyxatiga sahifalash (pagination) qoʻshildi",
+    "request": "GET /api/orders hamma buyurtmani bir martada qaytaryapti, sahifalab bering",
+    "summary": "`GET /api/orders` endi `page`, `size`, `sort` parametrlarini qabul qiladi va `PagedModel` qaytaradi. Ishlash jarayonida **N+1** muammosi topildi: bitta sahifa uchun 21 ta SQL soʻrov ketardi. Yechim — avval sahifadagi idʼlarni olish, keyin buyurtmalarni `@EntityGraph` bilan bitta soʻrovda yuklash. Natija integratsion test bilan (Testcontainers + Hibernate statistikasi) tekshirildi."
+  },
+  "timeline": [
+    {
+      "type": "DECISION",
+      "title": "Offset pagination (Pageable) tanlandi",
+      "body": "Admin panelda sahifa raqamlari kerak, shuning uchun Spring Data `Pageable` (offset) tanlandi. Keyset (cursor) pagination cheksiz lenta uchun yaxshiroq, lekin sahifa raqamini bermaydi.",
+      "evidence": "OrderController.java: list(Pageable pageable)"
+    },
+    {
+      "type": "DECISION",
+      "title": "Sahifa hajmiga chegara qoʻyildi",
+      "body": "`spring.data.web.pageable.max-page-size=100`: mijoz `size=100000` yuborsa ham 100 tadan oshmaydi.",
+      "evidence": "application.yml"
+    },
+    {
+      "type": "PROBLEM",
+      "title": "Bitta sahifa uchun 21 ta SQL soʻrov",
+      "body": "SQL log yoqilganda 20 ta buyurtmali sahifa uchun 1 + 20 soʻrov koʻrindi.",
+      "symptom": "`spring.jpa.show-sql=true` logida har bir buyurtma uchun alohida `select ... from order_item` soʻrovi",
+      "cause": "DTOʼga oʻtkazishda `order.getItems()` lazy kolleksiyani har buyurtma uchun alohida yukladi (N+1)",
+      "fix": "Ikki bosqich: sahifadagi idʼlar + `@EntityGraph(attributePaths = \"items\")` bilan `findByIdIn`",
+      "evidence": "OrderRepository.java, OrderService.java"
+    },
+    {
+      "type": "PROBLEM",
+      "title": "JOIN FETCH + sahifalash ogohlantirishi",
+      "body": "Birinchi urinishda sahifali soʻrovga `JOIN FETCH o.items` qoʻshildi. Hibernate ogohlantirdi: `firstResult/maxResults specified with collection fetch; applying in memory`. Bu — hamma qatorlar xotiraga olinib, sahifalash Javaʼda qilinadi degani. Shuning uchun ikki soʻrovli yechimga oʻtildi.",
+      "evidence": "ilova logi"
+    },
+    {
+      "type": "VERIFY",
+      "title": "Integratsion test: soʻrovlar soni 3 ta",
+      "body": "Testcontainers PostgreSQL 17 + `hibernate.generate_statistics=true`. Test 50 ta buyurtma yaratadi, 1-sahifani soʻraydi va `getPrepareStatementCount()` 3 ekanini tekshiradi (idʼlar, count, buyurtmalar + items).",
+      "evidence": "OrderPaginationIT.java, mvn verify"
+    }
+  ],
+  "topics": [
+    {
+      "key": "spring-data-pagination",
+      "title": "Spring Dataʼda sahifalash",
+      "summary": "Pageable, Page va Slice, sahifa hajmi chegarasi va javobni DTO orqali qaytarish.",
+      "explanation": "Spring MVC controllerʼda `Pageable` parametri yozilsa, Spring Data `?page=0&size=20&sort=createdAt,desc` parametrlarini oʻzi oʻqiydi. Standart sahifa hajmi **20**, maksimal — **2000** (`spring.data.web.pageable.*` bilan oʻzgartiriladi).\n\n| Tur | Nima qaytaradi | Qoʻshimcha soʻrov |\n|---|---|---|\n| `Page<T>` | maʼlumot + jami soni + sahifalar soni | ha, `count(*)` |\n| `Slice<T>` | maʼlumot + `hasNext()` | yoʻq (size+1 qator oladi) |\n| `List<T>` | faqat maʼlumot | yoʻq |\n\n**Bu loyihada:** admin panel sahifa raqamlarini koʻrsatadi, shuning uchun `Page` kerak boʻldi. `PageImpl` ni toʻgʻridan-toʻgʻri JSON qilish Spring Data 3.3 dan beri tavsiya etilmaydi (JSON tuzilmasi barqaror emas), shuning uchun `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)` yoqildi — javob `PagedModel` koʻrinishida.\n\n```java\n@GetMapping(\"/api/orders\")\nPage<OrderDto> list(@PageableDefault(size = 20, sort = \"createdAt\", direction = DESC) Pageable pageable) {\n    return orders.page(pageable);\n}\n```\n\nOffset pagination chuqur sahifalarda sekinlashadi: `OFFSET 100000` boʻlsa ham baza oldingi 100000 qatorni oʻtib ketishi kerak. Cheksiz lenta va katta jadvallar uchun **keyset** (`WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT 20`) yaxshiroq.",
+      "related": [
+        "pagination-offset-vs-keyset",
+        "pagination-rest"
+      ],
+      "sources": [
+        {
+          "label": "Spring Data JPA — Paging, Iterating Large Results, Sorting",
+          "url": "https://docs.spring.io/spring-data/jpa/reference/repositories/query-methods-details.html"
+        }
+      ]
+    },
+    {
+      "key": "jpa-n-plus-one",
+      "title": "JPAʼda N+1 muammosi va uning yechimlari",
+      "summary": "Lazy kolleksiya har bir qator uchun alohida yuklanadi; EntityGraph, JOIN FETCH va sahifalash bilan birga ishlatish tuzogʻi.",
+      "explanation": "**N+1**: 1 ta soʻrov N ta ota-obyektni oladi, keyin har biri uchun bolalarni olish uchun yana N ta soʻrov ketadi. Odatda DTOʼga map qilishda yoki JSON serializatsiyada lazy kolleksiyaga tegilganda chiqadi.\n\n```mermaid\nsequenceDiagram\n  participant S as OrderService\n  participant DB as PostgreSQL\n  S->>DB: select orders limit 20\n  loop har bir buyurtma\n    S->>DB: select order_item where order_id = ?\n  end\n```\n\n| Yechim | Sahifalash bilan | Izoh |\n|---|---|---|\n| `JOIN FETCH` / `@EntityGraph` kolleksiya bilan | ❌ xotirada sahifalaydi | Hibernate ogohlantiradi |\n| Ikki soʻrov: idʼlar sahifasi → `findByIdIn` + `@EntityGraph` | ✅ | bu loyihada tanlangan |\n| `@BatchSize` / `default_batch_fetch_size` | ✅ | N ta oʻrniga N/batch soʻrov |\n| DTO projection (faqat kerakli ustunlar) | ✅ | kolleksiya kerak boʻlmasa eng arzon |\n\n**Bu loyihada:** `JOIN FETCH` sinab koʻrildi, lekin Hibernate *firstResult/maxResults specified with collection fetch; applying in memory* deb ogohlantirdi — demak hamma qatorlar xotiraga olinardi. Shuning uchun ikki soʻrovli yechim qoldi.",
+      "related": [
+        "n-plus-one-problem",
+        "lazy-vs-eager"
+      ],
+      "sources": [
+        {
+          "label": "Hibernate ORM User Guide — Fetching",
+          "url": "https://docs.jboss.org/hibernate/orm/6.6/userguide/html_single/Hibernate_User_Guide.html#fetching"
+        }
+      ]
+    },
+    {
+      "key": "integration-testing",
+      "title": "Soʻrovlar sonini test bilan tekshirish",
+      "summary": "Testcontainers PostgreSQL va Hibernate statistikasi bilan N+1 qaytib kelmasligini kafolatlash.",
+      "explanation": "N+1 — **regressiya** turidagi xato: bugun tuzatilsa, ertaga kimdir DTOʼga yangi lazy maydon qoʻshib uni qaytaradi. Shuning uchun uni test bilan qotirib qoʻyish kerak.\n\n1. Testda haqiqiy bazaga oʻxshash muhit: **Testcontainers** bilan PostgreSQL 17 (H2 boshqa SQL dialekt va boshqa xulq).\n2. `spring.jpa.properties.hibernate.generate_statistics=true`.\n3. Sahifani soʻrashdan oldin statistikani tozalash, keyin soʻrovlar sonini tekshirish:\n\n```java\nStatistics stats = emf.unwrap(SessionFactory.class).getStatistics();\nstats.clear();\nmockMvc.perform(get(\"/api/orders?page=0&size=20\")).andExpect(status().isOk());\nassertThat(stats.getPrepareStatementCount()).isEqualTo(3);\n```\n\n**Bu loyihada:** 3 ta soʻrov — sahifadagi idʼlar, `count(*)` va buyurtmalar bilan items. 21 emas.",
+      "related": [
+        "testcontainers",
+        "unit-vs-integration"
+      ]
+    }
+  ],
+  "items": [
+    {
+      "slug": "page-vs-slice-count",
+      "kind": "QUIZ",
+      "topic": "spring-data-pagination",
+      "category": "WHY",
+      "level": "middle",
+      "title": "Nega Page qoʻshimcha soʻrov yuboradi",
+      "question": "The repository returns Page<Order>. Why does Spring Data run a second SQL query for every page?",
+      "questionLocal": "Repository Page<Order> qaytaradi. Nega Spring Data har bir sahifa uchun ikkinchi SQL soʻrovni ham yuboradi?",
+      "options": [
+        "To read the next page in advance and cache it",
+        "To count all rows, because Page must know the total number of elements",
+        "To check that the sort column has an index",
+        "Because Hibernate always runs one query for the entity and one for the ID"
+      ],
+      "answer": "To count all rows, because Page must know the total number of elements",
+      "explanation": "`Page` jami elementlar va sahifalar sonini (`getTotalElements()`, `getTotalPages()`) qaytaradi — buning uchun `select count(*)` kerak.\n\n- *Keyingi sahifani oldindan oʻqish* — Spring Data bunday qilmaydi.\n- *Indeksni tekshirish* — bu baza optimizatorining ishi, Spring Data emas.\n- *Entity va ID uchun alohida soʻrov* — bunday qoida yoʻq.\n\nAgar jami son kerak boʻlmasa, `Slice` qaytaring: u `size + 1` qator olib, faqat `hasNext()` ni biladi va `count` yubormaydi.\n\n**Bu loyihada:** admin panel sahifa raqamlarini koʻrsatadi, shuning uchun `Page` va `count` soʻrovi ongli ravishda qoldirildi.",
+      "evidence": "OrderService.page()"
+    },
+    {
+      "slug": "max-page-size-limit",
+      "kind": "QUIZ",
+      "topic": "spring-data-pagination",
+      "category": "WHY",
+      "level": "junior",
+      "title": "Sahifa hajmiga chegara",
+      "question": "We set spring.data.web.pageable.max-page-size=100. What is the main reason?",
+      "questionLocal": "Biz spring.data.web.pageable.max-page-size=100 qoʻydik. Asosiy sabab nima?",
+      "options": [
+        "PostgreSQL cannot return more than 100 rows in one query",
+        "It makes the count query faster",
+        "A client cannot load a huge page and use too much memory and database time",
+        "Spring Boot requires this property when Pageable is used"
+      ],
+      "answer": "A client cannot load a huge page and use too much memory and database time",
+      "explanation": "Chegara boʻlmasa, mijoz `?size=1000000` yuborib serverni xotira va baza vaqtiga koʻmib tashlashi mumkin (oddiy DoS). Spring Data standart maksimumi 2000 — koʻp APIʼlar uchun bu juda katta.\n\n- PostgreSQLʼda 100 qator chegarasi yoʻq.\n- `count` soʻroviga `size` taʼsir qilmaydi.\n- Bu xususiyat majburiy emas, standart qiymati bor.\n\n**Bu loyihada:** `application.yml` da 100 qoʻyildi; `size=500` soʻralsa ham 100 ta qaytadi."
+    },
+    {
+      "slug": "n-plus-one-symptom",
+      "kind": "QUIZ",
+      "topic": "jpa-n-plus-one",
+      "category": "PROBLEM",
+      "level": "middle",
+      "title": "21 ta soʻrov qayerdan keldi",
+      "question": "One page has 20 orders. The SQL log shows 1 query for orders and then 20 queries for order items. What is the cause?",
+      "questionLocal": "Bitta sahifada 20 ta buyurtma bor. SQL logida buyurtmalar uchun 1 ta, keyin order items uchun 20 ta soʻrov. Sababi nima?",
+      "options": [
+        "The connection pool is too small, so Hibernate splits the query",
+        "The lazy items collection is loaded separately for each order when we map it to a DTO",
+        "PostgreSQL cannot join two tables when LIMIT is used",
+        "show-sql=true makes Hibernate run every query twice"
+      ],
+      "answer": "The lazy items collection is loaded separately for each order when we map it to a DTO",
+      "explanation": "Bu klassik **N+1**: `@OneToMany` standart holatda `LAZY`. DTOʼga oʻtkazishda `order.getItems()` chaqirilgan zahoti Hibernate shu buyurtma uchun alohida soʻrov yuboradi — 20 buyurtma = 20 soʻrov.\n\n- Pool hajmi soʻrovlar sonini oʻzgartirmaydi, faqat parallel ulanishlarni cheklaydi.\n- PostgreSQL `JOIN` va `LIMIT` ni bemalol birga bajaradi.\n- `show-sql` faqat logga yozadi, soʻrovni takrorlamaydi.\n\n**Bu loyihada:** muammo `OrderMapper.toDto()` ichida `items` ga tegilganda chiqdi.",
+      "evidence": "OrderMapper.toDto(), SQL log"
+    },
+    {
+      "slug": "join-fetch-pagination-warning",
+      "kind": "QUIZ",
+      "topic": "jpa-n-plus-one",
+      "category": "PROBLEM",
+      "level": "senior",
+      "title": "JOIN FETCH va sahifalash",
+      "question": "We added JOIN FETCH o.items to the paged query. Hibernate logs: \"firstResult/maxResults specified with collection fetch; applying in memory\". What does this mean?",
+      "questionLocal": "Sahifali soʻrovga JOIN FETCH o.items qoʻshdik. Hibernate logi: \"firstResult/maxResults specified with collection fetch; applying in memory\". Bu nimani bildiradi?",
+      "options": [
+        "Hibernate cached the page in memory, so the next request will be faster",
+        "The query is fine, it is only a debug message",
+        "PostgreSQL ran out of memory and Hibernate retried the query",
+        "Hibernate loads all matching rows without LIMIT and cuts the page in Java memory"
+      ],
+      "answer": "Hibernate loads all matching rows without LIMIT and cuts the page in Java memory",
+      "explanation": "Kolleksiya bilan `JOIN FETCH` qilinganda bitta buyurtma bir nechta qatorga aylanadi, shuning uchun SQL `LIMIT 20` toʻgʻri ishlamaydi. Hibernate `LIMIT` ni olib tashlaydi, **hamma** mos qatorlarni oladi va sahifani xotirada kesadi. 1 million buyurtmada bu — OutOfMemoryError yoʻli.\n\n- Bu kesh emas.\n- Debug emas, **WARN** darajasidagi jiddiy ogohlantirish.\n- PostgreSQL xotirasiga aloqasi yoʻq.\n\n**Bu loyihada:** shu ogohlantirish sabab ikki soʻrovli yechimga oʻtildi.",
+      "evidence": "ilova logi (WARN)"
+    },
+    {
+      "slug": "two-query-pagination",
+      "kind": "QUIZ",
+      "topic": "jpa-n-plus-one",
+      "category": "WHY",
+      "level": "senior",
+      "title": "Nega ikki soʻrov",
+      "question": "Why did we first load a page of order IDs and then load the orders with @EntityGraph by these IDs?",
+      "questionLocal": "Nega avval buyurtma idʼlarining sahifasini oldik, keyin shu idʼlar boʻyicha buyurtmalarni @EntityGraph bilan yukladik?",
+      "code": "Page<Long> ids = orders.findPageIds(pageable);\nList<Order> list = orders.findByIdIn(ids.getContent());",
+      "lang": "java",
+      "options": [
+        "LIMIT works correctly on IDs, and the second query fetches items for only these 20 orders",
+        "Two queries are always faster than one query",
+        "@EntityGraph does not work without a list of IDs",
+        "It avoids the count query"
+      ],
+      "answer": "LIMIT works correctly on IDs, and the second query fetches items for only these 20 orders",
+      "explanation": "Birinchi soʻrov kolleksiyasiz — `LIMIT/OFFSET` bazada toʻgʻri ishlaydi va faqat 20 ta id qaytaradi. Ikkinchi soʻrov aynan shu 20 buyurtmani `items` bilan birga bitta `JOIN` da oladi. Natija: N+1 ham yoʻq, xotirada sahifalash ham yoʻq.\n\n- *Har doim tezroq* — yoʻq, bu holatga xos yechim.\n- `@EntityGraph` istalgan soʻrovda ishlaydi, id roʻyxati shart emas.\n- `count` soʻrovi baribir ketadi (`Page` qaytaryapmiz).\n\nEslatma: `findByIdIn` tartibni saqlamaydi — natijani idʼlar tartibida qayta saralash kerak.",
+      "evidence": "OrderRepository.findPageIds / findByIdIn"
+    },
+    {
+      "slug": "verify-statement-count",
+      "kind": "QUIZ",
+      "topic": "integration-testing",
+      "category": "VERIFY",
+      "level": "middle",
+      "title": "Tuzatilganini qanday isbotladik",
+      "question": "How did we prove in a test that the N+1 problem is fixed and will not come back?",
+      "questionLocal": "N+1 tuzatilgani va qaytib kelmasligini testda qanday isbotladik?",
+      "options": [
+        "We checked that the endpoint returns HTTP 200",
+        "We measured the response time and checked it is under 200 ms",
+        "We enabled Hibernate statistics and asserted the prepared statement count is 3",
+        "We read the SQL log manually after each build"
+      ],
+      "answer": "We enabled Hibernate statistics and asserted the prepared statement count is 3",
+      "explanation": "Soʻrovlar soni — aniq va barqaror metrika. `getPrepareStatementCount() == 3` (idʼlar, `count`, buyurtmalar + items) boʻlsa, N+1 yoʻq. Kimdir yangi lazy maydon qoʻshsa, son oshadi va test yiqiladi.\n\n- HTTP 200 N+1 bilan ham qaytadi.\n- Javob vaqti mashinaga bogʻliq, test beqaror (flaky) boʻladi.\n- Logni qoʻlda oʻqish — avtomatik tekshiruv emas.\n\n**Bu loyihada:** `OrderPaginationIT`, `mvn verify` da ishlaydi.",
+      "evidence": "OrderPaginationIT.java"
+    },
+    {
+      "slug": "testcontainers-not-h2",
+      "kind": "QUIZ",
+      "topic": "integration-testing",
+      "category": "VERIFY",
+      "level": "junior",
+      "title": "Nega H2 emas",
+      "question": "Why did we run this test on PostgreSQL in Testcontainers and not on an in-memory H2 database?",
+      "questionLocal": "Nega bu testni xotiradagi H2 emas, Testcontainersʼdagi PostgreSQLʼda ishga tushirdik?",
+      "options": [
+        "H2 does not support pagination",
+        "The test uses the same database engine and SQL behavior as production",
+        "Testcontainers makes the test run faster than H2",
+        "Spring Boot 3.5 removed H2 support"
+      ],
+      "answer": "The test uses the same database engine and SQL behavior as production",
+      "explanation": "Prodʼda PostgreSQL ishlaydi. H2 boshqa SQL dialekt, boshqa funksiyalar va boshqa xulq (masalan, tartiblash, tiplar). H2ʼda oʻtgan test PostgreSQLʼda yiqilishi mumkin — va aksincha.\n\n- H2 `LIMIT/OFFSET` ni qoʻllaydi.\n- Testcontainers odatda **sekinroq** (konteyner ishga tushadi), lekin ishonchliroq.\n- Spring Boot H2ʼni olib tashlamagan.\n\n**Bu loyihada:** `@ServiceConnection` bilan `postgres:17` konteyneri."
+    },
+    {
+      "slug": "deep-page-slow",
+      "kind": "QUIZ",
+      "topic": "spring-data-pagination",
+      "category": "WHAT_IF",
+      "level": "senior",
+      "title": "5000-sahifa sekin",
+      "question": "In production, page 1 loads in 50 ms, but ?page=5000 takes 4 seconds. What would you do first?",
+      "questionLocal": "Prodʼda 1-sahifa 50 ms da ochiladi, lekin ?page=5000 — 4 soniya. Birinchi nima qilasiz?",
+      "options": [
+        "Increase the page size so there are fewer pages",
+        "Add more RAM to the application server",
+        "Check the query with EXPLAIN ANALYZE and consider keyset pagination for deep pages",
+        "Cache every page in Redis for one hour"
+      ],
+      "answer": "Check the query with EXPLAIN ANALYZE and consider keyset pagination for deep pages",
+      "explanation": "`OFFSET 100000` da baza 100000 qatorni oʻqib tashlab yuboradi — chuqur sahifa sekinligi offset pagination tabiati. Avval `EXPLAIN (ANALYZE, BUFFERS)` bilan tasdiqlang, keyin chuqur sahifalar uchun **keyset** (`WHERE (created_at, id) < (?, ?)`) ga oʻting yoki chuqur sahifalarni cheklang.\n\n- Sahifa hajmini oshirish har bir sahifani ogʻirlashtiradi, muammo qoladi.\n- Ilova RAMʼi baza ishini tezlashtirmaydi.\n- Hamma sahifani keshlash — maʼlumot eskiradi va xotira isrof boʻladi.",
+      "sources": [
+        {
+          "label": "PostgreSQL docs — LIMIT and OFFSET",
+          "url": "https://www.postgresql.org/docs/17/queries-limit.html"
+        }
+      ]
+    },
+    {
+      "slug": "page-shift-duplicates",
+      "kind": "QUIZ",
+      "topic": "spring-data-pagination",
+      "category": "WHAT_IF",
+      "level": "middle",
+      "title": "2-sahifada takror buyurtma",
+      "question": "The list is sorted by createdAt DESC. While a user moves from page 1 to page 2, three new orders are created. The user sees some orders again on page 2. Why, and what is a good fix?",
+      "questionLocal": "Roʻyxat createdAt DESC boʻyicha. Foydalanuvchi 1-sahifadan 2-sahifaga oʻtguncha 3 ta yangi buyurtma yaratildi. 2-sahifada baʼzi buyurtmalar takror chiqdi. Nega va yaxshi yechim qaysi?",
+      "options": [
+        "New rows shift the offset; keyset pagination with the last (createdAt, id) fixes it",
+        "It is a Hibernate first-level cache bug; clear the cache before each page",
+        "The database returned rows in random order; add an index on createdAt",
+        "The browser cached page 1; disable HTTP caching"
+      ],
+      "answer": "New rows shift the offset; keyset pagination with the last (createdAt, id) fixes it",
+      "explanation": "Offset — qator **raqami**. Boshiga 3 ta yangi qator qoʻshilsa, 1-sahifaning oxirgi 3 tasi 2-sahifaga surilib, yana koʻrinadi. Keyset pagination \"oxirgi koʻrilgan (createdAt, id) dan keyingilar\" deb soʻraydi — yangi qatorlar natijani surmaydi.\n\n- Birinchi daraja keshi har soʻrovda yangi, bu sababi emas.\n- `ORDER BY` bor, tartib tasodifiy emas; indeks tezlik uchun, toʻgʻrilik uchun emas.\n- Brauzer keshi 2-sahifa natijasiga taʼsir qilmaydi.\n\nEslatma: `ORDER BY` ga unikal ustun (`id`) ham qoʻshing, aks holda bir xil `createdAt` li qatorlar tartibi aniq boʻlmaydi."
+    },
+    {
+      "slug": "order-n-plus-one-fix-steps",
+      "kind": "ORDER",
+      "topic": "jpa-n-plus-one",
+      "category": "PROBLEM",
+      "level": "middle",
+      "title": "N+1 ni tuzatish qadamlari",
+      "question": "Put the steps we used to find and fix the N+1 problem in the right order.",
+      "questionLocal": "N+1 muammosini topish va tuzatish qadamlarini toʻgʻri tartibga qoʻying.",
+      "sequence": [
+        "Turn on SQL logging and open one page",
+        "Count the queries and see 1 + 20 queries",
+        "Find where the lazy items collection is touched (the DTO mapper)",
+        "Load a page of IDs, then the orders with @EntityGraph",
+        "Add an integration test that asserts the query count"
+      ],
+      "explanation": "Avval muammoni **koʻrinadigan** qilish (SQL log), keyin **oʻlchash** (nechta soʻrov), keyin **sababni** topish (qayerda lazy kolleksiyaga tegilyapti), keyin **tuzatish**, oxirida **qotirish** (test). Tuzatishni sababni topmasdan qilsangiz, notoʻgʻri joyni \"tuzatib\" qoʻyishingiz mumkin; testsiz esa muammo keyingi oʻzgarishda qaytadi."
+    },
+    {
+      "slug": "orders-latency-after-release",
+      "kind": "SCENARIO",
+      "topic": "jpa-n-plus-one",
+      "category": "WHAT_IF",
+      "level": "senior",
+      "title": "Relizdan keyin buyurtmalar sahifasi sekinlashdi",
+      "context": "Juma, 18:00. Yangi reliz chiqdi: buyurtma DTOʼsiga mijoz manzili (`customer.address`) qoʻshildi. 30 daqiqadan keyin alert: `GET /api/orders` **p95 150 ms → 2.5 s**, PostgreSQL CPU 85%. Xatolar yoʻq, faqat sekin.",
+      "steps": [
+        {
+          "title": "Birinchi daqiqalar",
+          "prompt": "Nimani birinchi qilasiz?",
+          "answer": "Koʻlamni aniqlang (faqat shu endpointʼmi?), oxirgi oʻzgarishni eslang — reliz 30 daqiqa oldin. Taʼsir katta boʻlsa avval **rollback**, keyin tahlil. Jamoaga qisqa xabar."
+        },
+        {
+          "title": "Sababni topish",
+          "prompt": "Baza CPUʼsi yuqori. Qaysi maʼlumot sababni tez koʻrsatadi?",
+          "answer": "`pg_stat_statements` da eng koʻp chaqirilgan soʻrov: `select ... from address where id = ?` — har buyurtma uchun alohida. Yoki stagingʼda Hibernate statistikasi / SQL log: bitta sahifa uchun 41 soʻrov. Bu yangi **N+1**: `customer.address` lazy."
+        },
+        {
+          "title": "Tuzatish",
+          "prompt": "Doimiy yechim va qayta chiqmasligi uchun nima qilasiz?",
+          "answer": "`@EntityGraph` ga `customer.address` ni qoʻshing (yoki DTO projection). `OrderPaginationIT` dagi soʻrovlar soni testi shu oʻzgarishni ushlab qolishi kerak edi — test yangi maydon bilan ham ishlayotganini tekshiring va CIʼda majburiy qiling."
+        }
+      ],
+      "takeaways": [
+        "DTOʼga yangi bogʻlangan maydon qoʻshish — yangi N+1 ehtimoli",
+        "Soʻrovlar soni testi bunday regressiyani relizdan oldin ushlaydi",
+        "Sekinlik + baza CPUʼsi yuqori → avval pg_stat_statements"
+      ]
+    }
+  ],
+  "words": [
+    {
+      "term": "pagination",
+      "translation": "sahifalash (roʻyxatni boʻlaklab berish)",
+      "example": "We added pagination to the orders endpoint."
+    },
+    {
+      "term": "to fetch",
+      "translation": "(bazadan) olib kelmoq, yuklamoq",
+      "example": "Hibernate fetches the items in a second query."
+    },
+    {
+      "term": "regression",
+      "translation": "regressiya (tuzatilgan xatoning qaytib kelishi)",
+      "example": "This test protects us from an N+1 regression."
+    },
+    {
+      "term": "deep page",
+      "translation": "uzoqdagi (katta raqamli) sahifa",
+      "example": "Offset pagination is slow on deep pages."
+    }
+  ]
+}

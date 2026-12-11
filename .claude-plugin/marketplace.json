@@ -1,0 +1,12 @@
+{
+  "name": "journey-lessons",
+  "description": "Claude Code plugins that turn your coding sessions into study material.",
+  "owner": { "name": "aFeruz", "url": "https://github.com/aFeruz" },
+  "plugins": [
+    {
+      "name": "journey-lessons",
+      "source": "./plugin",
+      "description": "After Claude finishes a task, get a lesson about it: why, problems and fixes, verification, and what-if questions with answer options."
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+// For the quiz skill: find a lesson pack and print its quiz questions as compact JSON.
+// CLI: node latest.mjs --out <output_dir> [pack id | path to .journey.json]
+import fs from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { expandHome } from './lib/config.mjs'
+import { parsePack } from './lib/lesson-pack.mjs'
+
+/** @param {string} outDir @param {string} [ref] @returns {string | null} */
+export function findPack(outDir, ref) {
+  if (ref) {
+    if (/\.json$/i.test(ref) && fs.existsSync(ref)) return path.resolve(ref)
+    const byId = path.join(outDir, `${ref}.journey.json`)
+    return fs.existsSync(byId) ? byId : null
+  }
+  let best = null
+  let bestTime = -1
+  let names = []
+  try {
+    names = fs.readdirSync(outDir)
+  } catch {
+    return null
+  }
+  for (const f of names) {
+    if (!f.endsWith('.journey.json')) continue
+    const p = path.join(outDir, f)
+    const m = fs.statSync(p).mtimeMs
+    if (m > bestTime) {
+      best = p
+      bestTime = m
+    }
+  }
+  return best
+}
+
+/** @param {import('./lib/lesson-pack.d.mts').LessonPack} pack */
+export function quizView(pack) {
+  const rank = { WHAT_IF: 0, PROBLEM: 1, WHY: 2, VERIFY: 3, CONCEPT: 4 }
+  const quiz = pack.items
+    .filter((i) => i.kind === 'QUIZ')
+    .sort((a, b) => rank[a.category] - rank[b.category])
+    .map((i) => ({
+      slug: i.slug,
+      category: i.category,
+      title: i.title,
+      question: i.question,
+      questionLocal: i.questionLocal ?? null,
+      code: i.code ?? null,
+      options: i.options,
+      answer: i.answer,
+      explanation: i.explanation,
+    }))
+  return { id: pack.id, language: pack.language, project: pack.project.name, title: pack.task.title, quiz }
+}
+
+function main(argv) {
+  let out = '~/journey-lessons'
+  let ref
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--out') out = argv[++i]
+    else ref = argv[i]
+  }
+  const dir = path.resolve(expandHome(out))
+  const file = findPack(dir, ref)
+  if (!file) {
+    console.log(JSON.stringify({ error: `no lesson pack found in ${dir}${ref ? ` for "${ref}"` : ''}` }))
+    return 1
+  }
+  const r = parsePack(fs.readFileSync(file, 'utf8'))
+  if (!r.ok) {
+    console.log(JSON.stringify({ error: `invalid pack ${file}`, problems: r.errors.slice(0, 10) }))
+    return 1
+  }
+  console.log(JSON.stringify({ path: file, ...quizView(r.pack) }, null, 1))
+  return 0
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  process.exitCode = main(process.argv.slice(2))
+}

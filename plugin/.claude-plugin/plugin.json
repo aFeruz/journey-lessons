@@ -1,0 +1,69 @@
+{
+  "name": "journey-lessons",
+  "version": "1.0.0",
+  "description": "Turns the work Claude just did in your project into a lesson: why each choice was made, what broke and how it was fixed, how it was checked, and 'what would you do if…' questions with answer options. Writes a self-contained HTML quiz page and can send it to the Journey study app.",
+  "author": {
+    "name": "aFeruz",
+    "url": "https://github.com/aFeruz"
+  },
+  "homepage": "https://github.com/aFeruz/journey-lessons",
+  "repository": "https://github.com/aFeruz/journey-lessons",
+  "license": "MIT",
+  "keywords": [
+    "learning",
+    "quiz",
+    "education",
+    "code-review",
+    "journey"
+  ],
+  "userConfig": {
+    "language": {
+      "type": "string",
+      "title": "Lesson language",
+      "description": "Language of explanations and translations: uz (Uzbek), ru (Russian) or en (English). Questions are always also given in simple English.",
+      "default": "uz",
+      "options": [
+        "uz",
+        "ru",
+        "en"
+      ]
+    },
+    "output_dir": {
+      "type": "directory",
+      "title": "Lesson folder",
+      "description": "Where lesson files (.journey.json) and HTML quiz pages are saved.",
+      "default": "~/journey-lessons"
+    },
+    "auto_trigger": {
+      "type": "boolean",
+      "title": "Write a lesson automatically",
+      "description": "When a session changed enough files, ask Claude to write a lesson before it finishes.",
+      "default": true
+    },
+    "min_files": {
+      "type": "number",
+      "title": "Files changed before a lesson",
+      "description": "How many changed files start an automatic lesson.",
+      "default": 3,
+      "min": 1,
+      "max": 50
+    },
+    "journey_url": {
+      "type": "string",
+      "title": "Journey server URL (optional)",
+      "description": "Your Journey server, e.g. https://voxy.uz. Leave empty if you do not use Journey: lessons stay on this computer.",
+      "default": ""
+    },
+    "journey_token": {
+      "type": "string",
+      "title": "Journey token (optional)",
+      "description": "Personal token from Journey → Sozlamalar → Claude plugin (starts with jl_). Stored in the system keychain.",
+      "sensitive": true
+    }
+  },
+  "network": {
+    "hosts": [
+      "voxy.uz"
+    ]
+  }
+}
