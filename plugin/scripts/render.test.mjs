@@ -51,3 +51,21 @@ test('every language has the same UI keys', () => {
   assert.deepEqual(keys(STRINGS.ru), keys(STRINGS.uz))
   assert.deepEqual(keys(STRINGS.en), keys(STRINGS.uz))
 })
+
+test('the HTML page gets an interview tab only when the pack has a story', () => {
+  const html = renderHtml(example())
+  assert.ok(html.includes('interviewTab'), 'viewer code')
+  assert.ok(html.includes('3 queries instead of 21'), 'the story travels in the pack JSON')
+  for (const lang of ['uz', 'ru', 'en']) {
+    assert.ok(STRINGS[lang].tabs.interview && STRINGS[lang].star.result && STRINGS[lang].followUps, lang)
+  }
+})
+
+test('the HTML page can show a BUG item in every language', () => {
+  const html = renderHtml(example())
+  assert.ok(html.includes('bugBody') && html.includes('pre.lines'))
+  for (const lang of ['uz', 'ru', 'en']) {
+    const T = STRINGS[lang]
+    assert.ok(T.kind.BUG && T.bugAsk && T.bugIs && T.fixed && T.found && T.notFound && T.hint, lang)
+  }
+})

@@ -136,6 +136,10 @@ table{border-collapse:collapse;margin:8px 0;font-size:13px}
 th,td{border:1px solid var(--line);padding:4px 8px;text-align:left;vertical-align:top}
 th{background:var(--panel2)}
 footer{color:var(--muted);font-size:11px;margin-top:32px;border-top:1px solid var(--line);padding-top:8px}
+pre.lines .ln{display:block}pre.lines .ln i{display:inline-block;width:2.2em;margin-right:10px;text-align:right;color:var(--muted);font-style:normal;user-select:none}
+pre.lines .ln.hit{background:color-mix(in srgb,var(--red) 18%,transparent)}
+.star{margin:8px 0}.star p{margin:2px 0 0}
+details{margin:8px 0}summary{cursor:pointer;color:var(--accent)}
 @media print{.tabs,.filter,.moves,textarea,.rate{display:none}}
 `
 

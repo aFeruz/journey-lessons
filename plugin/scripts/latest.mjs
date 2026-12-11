@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// For the quiz skill: find a lesson pack and print its quiz questions as compact JSON.
-// CLI: node latest.mjs --out <output_dir> [pack id | path to .journey.json]
+// For the quiz and interview skills: find a lesson pack and print what the skill needs as compact JSON.
+// CLI: node latest.mjs --out <output_dir> [--interview] [pack id | path to .journey.json]
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -37,7 +37,8 @@ export function findPack(outDir, ref) {
 
 /** Are there sealed lessons (for `ref`, or any)? @param {string} outDir @param {string} [ref] */
 export function hasSealed(outDir, ref) {
-  if (ref) return fs.existsSync(path.join(outDir, `${ref}${SEALED_EXT}`)) || ref.endsWith(SEALED_EXT)
+  if (ref && (fs.existsSync(path.join(outDir, `${ref}${SEALED_EXT}`)) || ref.endsWith(SEALED_EXT))) return true
+  // with neutral file names a pack id cannot be matched to its file, so any sealed lesson counts
   try {
     return fs.readdirSync(outDir).some((f) => f.endsWith(SEALED_EXT))
   } catch {
@@ -65,11 +66,28 @@ export function quizView(pack) {
   return { id: pack.id, language: pack.language, project: pack.project.name, title: pack.task.title, quiz }
 }
 
+/** What a mock interview needs: the story of the work, its decisions and problems, and the prepared follow-ups. @param {import('./lib/lesson-pack.d.mts').LessonPack} pack */
+export function interviewView(pack) {
+  return {
+    id: pack.id,
+    language: pack.language,
+    project: pack.project.name,
+    stack: pack.project.stack ?? [],
+    title: pack.task.title,
+    summary: pack.task.summary,
+    timeline: (pack.timeline ?? []).map((e) => ({ type: e.type, title: e.title, body: e.body, symptom: e.symptom ?? null, cause: e.cause ?? null, fix: e.fix ?? null })),
+    topics: pack.topics.map((t) => ({ title: t.title, summary: t.summary })),
+    interview: pack.interview ?? null,
+  }
+}
+
 function main(argv) {
   let out = '~/journey-lessons'
   let ref
+  let interview = false
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--out') out = argv[++i]
+    else if (argv[i] === '--interview') interview = true
     else ref = argv[i]
   }
   const dir = path.resolve(expandHome(out))
@@ -87,7 +105,7 @@ function main(argv) {
     console.log(JSON.stringify({ error: `invalid pack ${file}`, problems: r.errors.slice(0, 10) }))
     return 1
   }
-  console.log(JSON.stringify({ path: file, ...quizView(r.pack) }, null, 1))
+  console.log(JSON.stringify({ path: file, ...(interview ? interviewView(r.pack) : quizView(r.pack)) }, null, 1))
   return 0
 }
 

@@ -8,7 +8,7 @@ export const FORMAT = 'journey-lesson-pack'
 export const VERSION = 1
 
 export const LANGUAGES = /** @type {const} */ (['uz', 'ru', 'en'])
-export const KINDS = /** @type {const} */ (['QUIZ', 'ORDER', 'SCENARIO'])
+export const KINDS = /** @type {const} */ (['QUIZ', 'ORDER', 'SCENARIO', 'BUG'])
 export const CATEGORIES = /** @type {const} */ (['WHY', 'PROBLEM', 'VERIFY', 'WHAT_IF', 'CONCEPT'])
 export const LEVELS = /** @type {const} */ (['junior', 'middle', 'senior'])
 export const TIMELINE_TYPES = /** @type {const} */ (['DECISION', 'PROBLEM', 'VERIFY', 'STEP'])
@@ -28,6 +28,8 @@ export const LIMITS = Object.freeze({
   related: 5,
   sources: 8,
   stack: 20,
+  bugLines: [1, 5],
+  interviewQuestions: [2, 6],
   /** UTF-8 bytes of the pack without items (Journey stores it as one sync record, limit 256 KB). */
   metaBytes: 200_000,
   /** UTF-8 bytes of one item. */
@@ -69,12 +71,21 @@ const MAX_LEN = {
   url: 500,
   stackItem: 60,
   slugRef: 80,
+  bugAnswer: 600,
+  hint: 400,
+  starPart: 700,
+  storyLocal: 3000,
+  interviewQuestion: 300,
+  interviewAnswer: 1200,
+  interviewNote: 600,
 }
+
+export const STAR_PARTS = /** @type {const} */ (['situation', 'task', 'action', 'result'])
 
 const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const KNOWN_TOP = new Set([
   'format', 'version', 'language', 'id', 'revision', 'createdAt', 'updatedAt', 'project', 'task',
-  'timeline', 'topics', 'items', 'words', 'generator',
+  'timeline', 'topics', 'items', 'words', 'generator', 'interview',
 ])
 
 const enc = new TextEncoder()
@@ -256,6 +267,23 @@ export function validatePack(input) {
       tk.forEach((s, j) => str(s, `${name}.takeaways[${j}]`, MAX_LEN.takeaway, err))
       for (const f of ['options', 'answer', 'sequence']) if (it[f] !== undefined) err(`${name}.${f}: not allowed for SCENARIO`)
     }
+
+    if (it.kind === 'BUG') {
+      optStr(it.context, `${name}.context`, MAX_LEN.context, err)
+      str(it.code, `${name}.code`, MAX_LEN.code, err)
+      optStr(it.lang, `${name}.lang`, MAX_LEN.lang, err)
+      if (it.lang === undefined) warn(`${name}.lang: set the code language (java, sql, ts…)`)
+      str(it.answer, `${name}.answer`, MAX_LEN.bugAnswer, err)
+      optStr(it.hint, `${name}.hint`, MAX_LEN.hint, err)
+      optStr(it.fixedCode, `${name}.fixedCode`, MAX_LEN.code, err)
+      str(it.explanation, `${name}.explanation`, MAX_LEN.explanation, err)
+      const lines = typeof it.code === 'string' ? it.code.split('\n').length : 0
+      const bl = arr(it.bugLines, `${name}.bugLines`, LIMITS.bugLines, err)
+      if (bl.some((n) => !Number.isInteger(n) || n < 1 || n > lines)) err(`${name}.bugLines: line numbers of code, 1–${lines}`)
+      else if (new Set(bl).size !== bl.length) err(`${name}.bugLines: duplicate line`)
+      if (typeof it.fixedCode === 'string' && it.fixedCode.trim() === String(it.code).trim()) err(`${name}.fixedCode: same as code`)
+      for (const f of ['options', 'sequence', 'steps', 'question', 'questionLocal']) if (it[f] !== undefined) err(`${name}.${f}: not allowed for BUG`)
+    }
   })
 
   for (const k of topicKeys) if (!usedTopics.has(k)) warn(`topics: "${k}" has no items`)
@@ -273,13 +301,35 @@ export function validatePack(input) {
     optStr(w.example, `${at}.example`, MAX_LEN.example, err)
   })
 
+  // interview: how to tell this work in a job interview (optional)
+  if (p.interview !== undefined) {
+    if (!isObj(p.interview)) err('interview: object required')
+    else {
+      const iv = p.interview
+      if (!isObj(iv.star)) err('interview.star: object with situation, task, action, result')
+      else for (const k of STAR_PARTS) str(iv.star[k], `interview.star.${k}`, MAX_LEN.starPart, err)
+      if (language === 'en') {
+        if (iv.storyLocal !== undefined) warn('interview.storyLocal: not used when language is "en"')
+      } else str(iv.storyLocal, 'interview.storyLocal', MAX_LEN.storyLocal, err)
+      const qs = arr(iv.questions, 'interview.questions', LIMITS.interviewQuestions, err)
+      qs.forEach((q, i) => {
+        const at = `interview.questions[${i}]`
+        if (!isObj(q)) return err(`${at}: object required`)
+        str(q.question, `${at}.question`, MAX_LEN.interviewQuestion, err)
+        str(q.answer, `${at}.answer`, MAX_LEN.interviewAnswer, err)
+        optStr(q.note, `${at}.note`, MAX_LEN.interviewNote, err)
+      })
+    }
+  }
+
   if (errors.length === 0) {
     const { meta } = splitPack(/** @type {any} */ (p))
     const size = byteSize(meta)
     if (size > LIMITS.metaBytes) err(`pack without items is ${size} bytes, limit ${LIMITS.metaBytes}: shorten topics/timeline`)
   }
 
-  for (const f of scanSecrets(JSON.stringify(p))) {
+  // Scan the text values themselves: in JSON.stringify output every quote is escaped (\"), which hides `key = "value"`.
+  for (const f of scanSecrets(allStrings(p).join('\n'))) {
     err(`possible secret (${f.kind}): "${f.sample}" — never put real secrets in a lesson; use a placeholder like \${DB_PASSWORD}`)
   }
   if (language === 'uz') {
@@ -311,6 +361,14 @@ export function packStats(pack) {
     byCategory[it.category] = (byCategory[it.category] ?? 0) + 1
   }
   return { topics: pack.topics.length, items: pack.items.length, byKind, byCategory }
+}
+
+/** Every string value in a JSON-like tree. @param {unknown} v @param {string[]} [out] */
+function allStrings(v, out = []) {
+  if (typeof v === 'string') out.push(v)
+  else if (Array.isArray(v)) for (const x of v) allStrings(x, out)
+  else if (v && typeof v === 'object') for (const x of Object.values(v)) allStrings(x, out)
+  return out
 }
 
 const PLACEHOLDER_RE = /^(\$\{.*\}|<[^>]*>|\*+|x{3,}|\.{3}|…|changeme|change-me|example\w*|your[-_]?\w*|dummy\w*|placeholder|redacted|secret|password|test\w*|demo\w*|sample\w*|foo|bar|null|none|env\(.*\)|%\w+%|\$\w+)$/i
@@ -385,10 +443,13 @@ export function uzTextFields(/** @type {any} */ p) {
   for (const t of p.topics ?? []) { add(t?.title); add(t?.summary); add(t?.explanation) }
   for (const it of p.items ?? []) {
     add(it?.title); add(it?.questionLocal); add(it?.explanation); add(it?.context)
+    if (it?.kind === 'BUG') { add(it?.answer); add(it?.hint) }
     for (const s of it?.steps ?? []) { add(s?.title); add(s?.prompt); add(s?.answer) }
     for (const s of it?.takeaways ?? []) add(s)
   }
   for (const w of p.words ?? []) add(w?.translation)
+  add(p.interview?.storyLocal)
+  for (const q of Array.isArray(p.interview?.questions) ? p.interview.questions : []) add(q?.note)
   return texts
 }
 

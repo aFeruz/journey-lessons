@@ -3,8 +3,11 @@
 
 export const STRINGS = {
   uz: {
-    tabs: { story: 'Hikoya', topics: 'Mavzular', practice: 'Mashqlar', words: 'Soʻzlar' },
-    kind: { QUIZ: 'Test', ORDER: 'Tartiblash', SCENARIO: 'Vaziyat' },
+    tabs: { story: 'Hikoya', topics: 'Mavzular', practice: 'Mashqlar', words: 'Soʻzlar', interview: 'Intervyu' },
+    star: { situation: 'Vaziyat', task: 'Vazifa', action: 'Nima qildim', result: 'Natija' },
+    interviewIntro: 'Intervyuda bu ishni shunday aytib bering (ovoz chiqarib mashq qiling):', translation: 'Tarjimasi', followUps: 'Intervyuer yana nimani soʻraydi', modelAnswer: 'Namuna javob', checks: 'Nimani tekshiradi',
+    kind: { QUIZ: 'Test', ORDER: 'Tartiblash', SCENARIO: 'Vaziyat', BUG: 'Xatoni toping' },
+    bugAsk: 'Bu kodda xato qayerda va nega? Avval oʻzingiz toping.', bugIs: 'Xato', bugLines: 'qator', fixed: 'Tuzatilgan kod', hint: 'Maslahat', found: 'Topdim', notFound: 'Topolmadim',
     category: { WHY: 'Nega?', PROBLEM: 'Muammo', VERIFY: 'Tekshiruv', WHAT_IF: 'Agar…', CONCEPT: 'Tushuncha' },
     timeline: { DECISION: 'Qaror', PROBLEM: 'Muammo', VERIFY: 'Tekshiruv', STEP: 'Qadam' },
     symptom: 'Belgisi', cause: 'Sababi', fix: 'Yechim', evidence: 'Qayerda',
@@ -24,8 +27,11 @@ export const STRINGS = {
     },
   },
   ru: {
-    tabs: { story: 'История', topics: 'Темы', practice: 'Задания', words: 'Слова' },
-    kind: { QUIZ: 'Тест', ORDER: 'Порядок', SCENARIO: 'Ситуация' },
+    tabs: { story: 'История', topics: 'Темы', practice: 'Задания', words: 'Слова', interview: 'Интервью' },
+    star: { situation: 'Ситуация', task: 'Задача', action: 'Что я сделал', result: 'Результат' },
+    interviewIntro: 'Так расскажите об этой работе на интервью (тренируйтесь вслух):', translation: 'Перевод', followUps: 'Что ещё спросит интервьюер', modelAnswer: 'Пример ответа', checks: 'Что проверяют',
+    kind: { QUIZ: 'Тест', ORDER: 'Порядок', SCENARIO: 'Ситуация', BUG: 'Найдите ошибку' },
+    bugAsk: 'Где в этом коде ошибка и почему? Сначала найдите сами.', bugIs: 'Ошибка', bugLines: 'строка', fixed: 'Исправленный код', hint: 'Подсказка', found: 'Нашёл', notFound: 'Не нашёл',
     category: { WHY: 'Почему?', PROBLEM: 'Проблема', VERIFY: 'Проверка', WHAT_IF: 'Что если…', CONCEPT: 'Понятие' },
     timeline: { DECISION: 'Решение', PROBLEM: 'Проблема', VERIFY: 'Проверка', STEP: 'Шаг' },
     symptom: 'Симптом', cause: 'Причина', fix: 'Решение', evidence: 'Где',
@@ -45,8 +51,11 @@ export const STRINGS = {
     },
   },
   en: {
-    tabs: { story: 'Story', topics: 'Topics', practice: 'Practice', words: 'Words' },
-    kind: { QUIZ: 'Quiz', ORDER: 'Order', SCENARIO: 'Scenario' },
+    tabs: { story: 'Story', topics: 'Topics', practice: 'Practice', words: 'Words', interview: 'Interview' },
+    star: { situation: 'Situation', task: 'Task', action: 'Action', result: 'Result' },
+    interviewIntro: 'Tell this work in an interview like this (practise aloud):', translation: 'Translation', followUps: 'Follow-up questions', modelAnswer: 'Model answer', checks: 'What it checks',
+    kind: { QUIZ: 'Quiz', ORDER: 'Order', SCENARIO: 'Scenario', BUG: 'Find the bug' },
+    bugAsk: 'Where is the bug in this code, and why? Find it yourself first.', bugIs: 'The bug', bugLines: 'line', fixed: 'Fixed code', hint: 'Hint', found: 'I found it', notFound: 'I missed it',
     category: { WHY: 'Why?', PROBLEM: 'Problem', VERIFY: 'Verify', WHAT_IF: 'What if…', CONCEPT: 'Concept' },
     timeline: { DECISION: 'Decision', PROBLEM: 'Problem', VERIFY: 'Verification', STEP: 'Step' },
     symptom: 'Symptom', cause: 'Cause', fix: 'Fix', evidence: 'Where',

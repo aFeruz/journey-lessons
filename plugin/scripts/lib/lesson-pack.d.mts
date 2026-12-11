@@ -1,7 +1,7 @@
 // Types for lesson-pack.mjs (Journey lesson pack format v1).
 
 export type Language = 'uz' | 'ru' | 'en'
-export type ItemKind = 'QUIZ' | 'ORDER' | 'SCENARIO'
+export type ItemKind = 'QUIZ' | 'ORDER' | 'SCENARIO' | 'BUG'
 export type Category = 'WHY' | 'PROBLEM' | 'VERIFY' | 'WHAT_IF' | 'CONCEPT'
 export type Level = 'junior' | 'middle' | 'senior'
 export type TimelineType = 'DECISION' | 'PROBLEM' | 'VERIFY' | 'STEP'
@@ -65,9 +65,32 @@ export type ScenarioItem = ItemBase & {
   takeaways?: string[]
 }
 
-export type LessonItem = QuizItem | OrderItem | ScenarioItem
+/** "Where is the bug?": code as it was before the fix; the user finds the bug, then sees the lines, the reason and the fix. */
+export type BugItem = ItemBase & {
+  kind: 'BUG'
+  context?: string
+  code: string
+  lang?: string
+  /** 1-based line numbers inside `code` */
+  bugLines: number[]
+  answer: string
+  hint?: string
+  fixedCode?: string
+  explanation: string
+}
+
+export type LessonItem = QuizItem | OrderItem | ScenarioItem | BugItem
 
 export type Word = { term: string; translation: string; example?: string }
+
+export type StarPart = 'situation' | 'task' | 'action' | 'result'
+export type InterviewQuestion = { question: string; answer: string; note?: string }
+/** How to tell this work in a job interview: a STAR story in simple English and follow-up questions. */
+export type Interview = {
+  star: Record<StarPart, string>
+  storyLocal?: string
+  questions: InterviewQuestion[]
+}
 
 export type LessonPack = {
   format: 'journey-lesson-pack'
@@ -84,6 +107,7 @@ export type LessonPack = {
   topics: Topic[]
   items: LessonItem[]
   words?: Word[]
+  interview?: Interview
 }
 
 export type LessonPackMeta = Omit<LessonPack, 'items'> & { itemSlugs: string[] }
@@ -99,6 +123,7 @@ export const KINDS: readonly ItemKind[]
 export const CATEGORIES: readonly Category[]
 export const LEVELS: readonly Level[]
 export const TIMELINE_TYPES: readonly TimelineType[]
+export const STAR_PARTS: readonly StarPart[]
 export const LIMITS: {
   readonly packId: number
   readonly slug: number
@@ -114,6 +139,8 @@ export const LIMITS: {
   readonly related: number
   readonly sources: number
   readonly stack: number
+  readonly bugLines: readonly [number, number]
+  readonly interviewQuestions: readonly [number, number]
   readonly metaBytes: number
   readonly itemBytes: number
   readonly packBytes: number

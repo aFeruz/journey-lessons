@@ -4,7 +4,7 @@
 // 2. When Claude writes a *.journey.json lesson pack: validates it (errors go back to Claude), then saves it
 //    into output_dir — sealed for the Journey app when a Journey key is set (the plain file is removed),
 //    otherwise as JSON plus a self-contained HTML page. Nothing is sent over the network.
-import { webcrypto } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -59,6 +59,17 @@ export async function handleToolUse(input, cfg) {
 }
 
 /**
+ * File names of a sealed pack. `readable` is the pack id (project, date, task). `neutral` says nothing about the work:
+ * it is derived from the key and the id, so the same pack keeps its name across revisions and nobody can work the
+ * name back to a project without the key.
+ * @param {string} journeyKey @param {string} packId
+ */
+export function sealedNames(journeyKey, packId) {
+  const h = createHash('sha256').update(`${journeyKey}:${packId}`).digest('hex').slice(0, 16)
+  return { readable: `${packId}${SEALED_EXT}`, neutral: `lesson-${h}${SEALED_EXT}` }
+}
+
+/**
  * @param {string} file
  * @param {{cwd: string, sessionId: string, cfg: ReturnType<typeof loadConfig>}} ctx
  */
@@ -108,10 +119,13 @@ async function handlePack(file, { cwd, sessionId, cfg }) {
         },
       }
     }
-    saved = path.join(cfg.outputDir, `${pack.id}${SEALED_EXT}`)
+    const names = sealedNames(cfg.journeyKey, pack.id)
+    saved = path.join(cfg.outputDir, cfg.neutralNames ? names.neutral : names.readable)
     fs.writeFileSync(saved, await sealText(/** @type {Crypto} */ (/** @type {unknown} */ (webcrypto)), cfg.journeyKey, JSON.stringify(pack)))
-    for (const plain of [file, path.join(cfg.outputDir, `${pack.id}.journey.json`), path.join(cfg.outputDir, `${pack.id}.html`)]) {
-      if (path.resolve(plain) !== path.resolve(saved)) fs.rmSync(plain, { force: true })
+    // Only one file per pack stays: no plain copies, and no sealed copy under the other naming style.
+    const stale = [file, path.join(cfg.outputDir, `${pack.id}.journey.json`), path.join(cfg.outputDir, `${pack.id}.html`), path.join(cfg.outputDir, names.neutral), path.join(cfg.outputDir, names.readable)]
+    for (const old of stale) {
+      if (path.resolve(old) !== path.resolve(saved)) fs.rmSync(old, { force: true })
     }
     userLine = T.sealed(pack.items.length, saved)
     where =

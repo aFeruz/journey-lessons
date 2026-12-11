@@ -9,7 +9,15 @@ export const DEFAULTS = Object.freeze({
   outputDir: '~/journey-lessons',
   autoTrigger: true,
   minFiles: 3,
+  lessonSize: 'full',
+  askFirst: false,
+  writerModel: 'main',
+  thinkFirst: false,
+  neutralNames: false,
 })
+
+/** Models a lesson can be delegated to (the `lesson-writer` agent); `main` = the session's own model writes it. */
+export const WRITER_MODELS = /** @type {const} */ (['main', 'sonnet', 'haiku'])
 
 /** @param {string | undefined} p */
 export function expandHome(p) {
@@ -34,17 +42,24 @@ function num(v, dflt) {
 /**
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {{language: 'uz'|'ru'|'en', outputDir: string, autoTrigger: boolean, minFiles: number,
+ *   lessonSize: 'short'|'full', askFirst: boolean, writerModel: 'main'|'sonnet'|'haiku', thinkFirst: boolean, neutralNames: boolean,
  *   journeyKey: string | null, dataDir: string}}
  */
 export function loadConfig(env = process.env) {
   const o = (/** @type {string} */ k) => env[`CLAUDE_PLUGIN_OPTION_${k}`]
   const lang = (o('LANGUAGE') ?? '').trim().toLowerCase()
+  const writer = (o('WRITER_MODEL') ?? '').trim().toLowerCase()
   const key = (o('JOURNEY_KEY') ?? env.JOURNEY_KEY ?? '').trim()
   return {
     language: lang === 'ru' || lang === 'en' || lang === 'uz' ? lang : DEFAULTS.language,
     outputDir: path.resolve(expandHome(o('OUTPUT_DIR')?.trim() || DEFAULTS.outputDir)),
     autoTrigger: bool(o('AUTO_TRIGGER'), DEFAULTS.autoTrigger),
     minFiles: Math.max(1, num(o('MIN_FILES'), DEFAULTS.minFiles)),
+    lessonSize: (o('LESSON_SIZE') ?? '').trim().toLowerCase() === 'short' ? 'short' : 'full',
+    askFirst: bool(o('ASK_FIRST'), DEFAULTS.askFirst),
+    thinkFirst: bool(o('THINK_FIRST'), DEFAULTS.thinkFirst),
+    neutralNames: bool(o('NEUTRAL_NAMES'), DEFAULTS.neutralNames),
+    writerModel: writer === 'sonnet' || writer === 'haiku' ? writer : 'main',
     journeyKey: key || null,
     dataDir: path.resolve(expandHome(env.CLAUDE_PLUGIN_DATA?.trim() || '~/.journey-lessons')),
   }

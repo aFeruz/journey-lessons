@@ -18,7 +18,7 @@ test('the bundled example is valid and warning-free', () => {
   assert.deepEqual(r.warnings, [])
   assert.equal(r.ok, true)
   const st = packStats(r.pack)
-  assert.ok(st.byKind.QUIZ >= 2 && st.byKind.ORDER === 1 && st.byKind.SCENARIO === 1)
+  assert.ok(st.byKind.QUIZ >= 2 && st.byKind.ORDER === 1 && st.byKind.SCENARIO === 1 && st.byKind.BUG === 1)
 })
 
 test('parsePack reports bad JSON and strips a BOM', () => {
@@ -145,4 +145,99 @@ test('splitPack keeps item order in itemSlugs', () => {
   const { meta, items } = splitPack(p)
   assert.equal(meta.items, undefined)
   assert.deepEqual(meta.itemSlugs, items.map((i) => i.slug))
+})
+
+test('interview: STAR parts, translation and 2–6 follow-ups', () => {
+  assert.ok(example().interview, 'the example carries an interview story')
+  const p = example()
+  delete p.interview.star.result
+  p.interview.questions = p.interview.questions.slice(0, 1)
+  delete p.interview.storyLocal
+  const errs = errorsOf(p).join('\n')
+  assert.match(errs, /interview\.star\.result: non-empty string/)
+  assert.match(errs, /interview\.questions: 2–6 entries \(has 1\)/)
+  assert.match(errs, /interview\.storyLocal: non-empty string/)
+
+  const q = example()
+  q.interview.questions[0].answer = ''
+  q.interview.questions[1].note = 'x'.repeat(601)
+  assert.ok(hasError(q, /interview\.questions\[0\]\.answer/))
+  assert.ok(hasError(q, /interview\.questions\[1\]\.note: at most 600/))
+
+  const en = example()
+  en.language = 'en'
+  for (const it of en.items) delete it.questionLocal
+  assert.ok(validatePack(en).warnings.some((w) => /interview\.storyLocal: not used/.test(w)))
+  delete en.interview.storyLocal
+  assert.equal(validatePack(en).ok, true)
+
+  const none = example()
+  delete none.interview
+  assert.equal(validatePack(none).ok, true, 'packs written before 1.2 stay valid')
+  const bad = example()
+  bad.interview = []
+  assert.ok(hasError(bad, /interview: object required/))
+
+  const uz = example()
+  uz.interview.questions[0].note = "Bu yerda o'lchov kerak"
+  assert.ok(validatePack(uz).warnings.some((w) => /^uz:/.test(w)), 'ASCII apostrophe in an Uzbek note is flagged')
+  const secret = example()
+  secret.interview.star.action += ' password=Sup3rSecret99'
+  assert.ok(hasError(secret, /possible secret/))
+})
+
+test('BUG: code, bug lines inside it, an answer and an explanation', () => {
+  const bugOf = (p) => p.items.find((i) => i.kind === 'BUG')
+  const lines = bugOf(example()).code.split('\n').length
+
+  const p = example()
+  bugOf(p).bugLines = [0, lines + 1]
+  assert.ok(hasError(p, new RegExp(`bugLines: line numbers of code, 1–${lines}`)))
+  const d = example()
+  bugOf(d).bugLines = [2, 2]
+  assert.ok(hasError(d, /bugLines: duplicate line/))
+  const e = example()
+  bugOf(e).bugLines = []
+  assert.ok(hasError(e, /bugLines: 1–5 entries/))
+  const f = example()
+  bugOf(f).bugLines = [1.5]
+  assert.ok(hasError(f, /bugLines: line numbers/))
+
+  const q = example()
+  delete bugOf(q).code
+  delete bugOf(q).answer
+  delete bugOf(q).explanation
+  const errs = errorsOf(q).join('\n')
+  for (const field of ['code', 'answer', 'explanation']) assert.match(errs, new RegExp(`\\.${field}: non-empty string`))
+
+  const same = example()
+  bugOf(same).fixedCode = bugOf(same).code + '\n'
+  assert.ok(hasError(same, /fixedCode: same as code/))
+  const mixed = example()
+  bugOf(mixed).options = ['a', 'b', 'c', 'd']
+  bugOf(mixed).question = 'Where?'
+  assert.ok(hasError(mixed, /options: not allowed for BUG/))
+  assert.ok(hasError(mixed, /question: not allowed for BUG/))
+
+  const min = example()
+  for (const k of ['context', 'hint', 'fixedCode']) delete bugOf(min)[k]
+  assert.equal(validatePack(min).ok, true, 'context, hint and fixedCode are optional')
+  const noLang = example()
+  delete bugOf(noLang).lang
+  assert.ok(validatePack(noLang).warnings.some((w) => /lang: set the code language/.test(w)))
+  const secret = example()
+  bugOf(secret).fixedCode += '\n// api_key = "Zx81kQp7Lm42Vt90"'
+  assert.ok(hasError(secret, /possible secret/))
+})
+
+test('secret scan sees quoted values inside code', () => {
+  const quoted = example()
+  quoted.items[0].explanation += '\n```yaml\npassword: "Qw7zLk29PmX4"\n```'
+  assert.ok(hasError(quoted, /possible secret \(password\/secret value\)/))
+  const single = example()
+  single.topics[0].explanation += "\nconst cfg = { apiKey: 'unused', api_key: 'Hs83KdL0q2ZzP1' }"
+  assert.ok(hasError(single, /possible secret/))
+  const placeholder = example()
+  placeholder.items[0].explanation += '\n```yaml\npassword: "${DB_PASSWORD}"\nsecret: "<your-secret>"\n```'
+  assert.equal(validatePack(placeholder).ok, true, 'placeholders stay allowed')
 })

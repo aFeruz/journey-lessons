@@ -278,6 +278,26 @@
       "explanation": "Offset — qator **raqami**. Boshiga 3 ta yangi qator qoʻshilsa, 1-sahifaning oxirgi 3 tasi 2-sahifaga surilib, yana koʻrinadi. Keyset pagination \"oxirgi koʻrilgan (createdAt, id) dan keyingilar\" deb soʻraydi — yangi qatorlar natijani surmaydi.\n\n- Birinchi daraja keshi har soʻrovda yangi, bu sababi emas.\n- `ORDER BY` bor, tartib tasodifiy emas; indeks tezlik uchun, toʻgʻrilik uchun emas.\n- Brauzer keshi 2-sahifa natijasiga taʼsir qilmaydi.\n\nEslatma: `ORDER BY` ga unikal ustun (`id`) ham qoʻshing, aks holda bir xil `createdAt` li qatorlar tartibi aniq boʻlmaydi."
     },
     {
+      "slug": "find-n-plus-one-in-service",
+      "kind": "BUG",
+      "topic": "jpa-n-plus-one",
+      "category": "PROBLEM",
+      "level": "middle",
+      "title": "Servisdagi N+1 qayerda?",
+      "context": "`GET /api/orders?page=0&size=20` toʻgʻri javob qaytaradi, lekin SQL logda bitta sahifa uchun **21 ta** soʻrov koʻrinadi. Bu — tuzatishdan oldingi kod.",
+      "code": "@Transactional(readOnly = true)\npublic Page<OrderDto> page(Pageable pageable) {\n    Page<Order> orders = orderRepository.findAll(pageable);\n    return orders.map(order -> new OrderDto(\n            order.getId(),\n            order.getCustomerName(),\n            order.getItems().stream().map(ItemDto::from).toList()));\n}",
+      "lang": "java",
+      "bugLines": [
+        3,
+        7
+      ],
+      "answer": "findAll(pageable) faqat buyurtmalarni yuklaydi; 7-qatordagi order.getItems() lazy kolleksiyani har bir buyurtma uchun alohida soʻrov bilan ochadi.",
+      "hint": "Soʻrovlar soni sahifadagi buyurtmalar soniga bogʻliq. Qaysi qator har bir buyurtma uchun bazaga boradi?",
+      "fixedCode": "@Transactional(readOnly = true)\npublic Page<OrderDto> page(Pageable pageable) {\n    Page<Long> ids = orderRepository.findIds(pageable);\n    Map<Long, Order> byId = orderRepository.findByIdIn(ids.getContent()).stream()\n            .collect(Collectors.toMap(Order::getId, Function.identity()));\n    return ids.map(id -> OrderDto.from(byId.get(id)));\n}",
+      "explanation": "`items` — `@OneToMany`, standart holatda **lazy**. `findAll(pageable)` 20 ta buyurtmani bitta soʻrovda oladi (yana bittasi `count` uchun), lekin `getItems()` birinchi marta chaqirilganda Hibernate shu buyurtmaning `order_item` qatorlarini alohida `select` bilan yuklaydi. 20 ta buyurtma → 20 ta qoʻshimcha soʻrov.\n\nXato kompilyatsiyada ham, javobda ham koʻrinmaydi: natija toʻgʻri, faqat sekin. Uni faqat SQL log yoki soʻrovlar sonini sanaydigan test koʻrsatadi.\n\n**Bu loyihada:** `OrderService.page()` aynan shunday yozilgan edi. Tuzatilgan versiya avval sahifadagi idʼlarni oladi, keyin `findByIdIn` (`@EntityGraph(attributePaths = \"items\")`) bilan hammasini bitta soʻrovda yuklaydi: jami 3 ta soʻrov.\n\n**Eslab qoling:** DTOʼga oʻtkazish (`map`) ichida lazy kolleksiyaga murojaat boʻlsa, N+1 ni tekshiring.",
+      "evidence": "OrderService.java: page(), spring.jpa.show-sql logi"
+    },
+    {
       "slug": "order-n-plus-one-fix-steps",
       "kind": "ORDER",
       "topic": "jpa-n-plus-one",
@@ -348,5 +368,36 @@
       "translation": "uzoqdagi (katta raqamli) sahifa",
       "example": "Offset pagination is slow on deep pages."
     }
-  ]
+  ],
+  "interview": {
+    "star": {
+      "situation": "Our orders API returned every order in one response. With thousands of orders the admin page was slow and used a lot of memory.",
+      "task": "I had to add pagination to GET /api/orders and keep the number of SQL queries small.",
+      "action": "I used Spring Data Pageable with a maximum page size of 100. Then I turned on the SQL log and saw 21 queries for one page: an N+1 problem with the lazy items collection. JOIN FETCH did not work with pagination, because Hibernate paginated in memory. So I loaded the page of ids first and then loaded the orders with @EntityGraph in one query.",
+      "result": "One page now needs 3 queries instead of 21. An integration test with Testcontainers checks the query count, so the problem cannot come back unnoticed."
+    },
+    "storyLocal": "Buyurtmalar APIʼmiz hamma buyurtmani bitta javobda qaytarardi; minglab buyurtma boʻlganda admin sahifa sekin ishlardi. Vazifam — GET /api/orders ga sahifalash qoʻshish va SQL soʻrovlar sonini kam saqlash edi. Spring Data Pageable ishlatdim, sahifa hajmini 100 bilan chekladim. SQL logni yoqib, bitta sahifa uchun 21 ta soʻrov ketayotganini koʻrdim: lazy items kolleksiyasi tufayli N+1. JOIN FETCH sahifalash bilan ishlamadi, chunki Hibernate sahifalashni xotirada qildi. Shuning uchun avval sahifadagi idʼlarni, keyin buyurtmalarni @EntityGraph bilan bitta soʻrovda yukladim. Natija: bitta sahifaga 21 emas, 3 ta soʻrov. Testcontainers bilan yozilgan integratsion test soʻrovlar sonini tekshiradi.",
+    "questions": [
+      {
+        "question": "How did you notice the N+1 problem?",
+        "answer": "I turned on the SQL log with spring.jpa.show-sql and requested one page of 20 orders. I saw one query for the orders and then 20 more queries for the items, one per order. That pattern, one plus N, told me it was N+1.",
+        "note": "Muammoni taxmin bilan emas, oʻlchab topganingizni tekshiradi: qaysi vosita, qaysi son."
+      },
+      {
+        "question": "Why did you not just use JOIN FETCH?",
+        "answer": "JOIN FETCH on a collection changes the number of rows, so the database cannot apply limit and offset correctly. Hibernate warned me that it applies pagination in memory. That means it loads all rows first. With a big table this is dangerous, so I used two queries instead.",
+        "note": "Birinchi yechim nega ishlamaganini mexanizmi bilan tushuntira olasizmi — shuni tekshiradi."
+      },
+      {
+        "question": "How do you know the fix works, and will keep working?",
+        "answer": "I wrote an integration test with Testcontainers and real PostgreSQL. It creates 50 orders, asks for the first page and checks the Hibernate statistics: exactly 3 prepared statements. If somebody brings N+1 back, the test fails.",
+        "note": "\"Ishladi\" emas, \"isbotladim\" deyish kerak: test nimani oʻlchaydi va regressiyadan qanday himoya qiladi."
+      },
+      {
+        "question": "What would you change if this table had ten million rows?",
+        "answer": "Offset pagination becomes slow on deep pages, because the database must skip all earlier rows. I would switch to keyset pagination: filter by the last seen id or date. The count query is also expensive, so I would drop the total count or cache it.",
+        "note": "Yechimingizning chegarasini bilasizmi: offset qachon yaroqsiz boʻladi va oʻrniga nima."
+      }
+    ]
+  }
 }

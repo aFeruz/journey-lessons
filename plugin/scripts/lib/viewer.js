@@ -84,6 +84,7 @@
     if (PACK.timeline && PACK.timeline.length) list.push(['story', T.tabs.story])
     list.push(['topics', T.tabs.topics], ['practice', T.tabs.practice])
     if (PACK.words && PACK.words.length) list.push(['words', T.tabs.words])
+    if (PACK.interview) list.push(['interview', T.tabs.interview])
     return '<nav class="tabs" role="tablist">' + list.map(function (x) {
       return '<button role="tab" data-tab="' + x[0] + '" aria-selected="' + (view.tab === x[0]) + '">' + esc(x[1]) + '</button>'
     }).join('') + '</nav>'
@@ -118,6 +119,22 @@
     return '<div class="table"><table><tbody>' + PACK.words.map(function (w) {
       return '<tr><td><strong>' + esc(w.term) + '</strong></td><td>' + esc(w.translation) + '</td><td class="muted">' + esc(w.example || '') + '</td></tr>'
     }).join('') + '</tbody></table></div>'
+  }
+
+  function interviewTab() {
+    var iv = PACK.interview
+    var out = '<p class="muted">' + esc(T.interviewIntro) + '</p><article class="topic">' +
+      ['situation', 'task', 'action', 'result'].map(function (k) {
+        return '<div class="star"><span class="label">' + esc(T.star[k]) + '</span><p>' + esc(iv.star[k]) + '</p></div>'
+      }).join('') +
+      (iv.storyLocal ? '<details><summary>' + esc(T.translation) + '</summary><p class="muted">' + esc(iv.storyLocal) + '</p></details>' : '') +
+      '</article><h2>' + esc(T.followUps) + '</h2>'
+    out += iv.questions.map(function (q) {
+      return '<article class="item"><div class="question">' + esc(q.question) + '</div>' +
+        '<details><summary>' + esc(T.modelAnswer) + '</summary><div class="explanation"><p>' + esc(q.answer) + '</p>' +
+        (q.note ? '<p class="muted"><span class="label">' + esc(T.checks) + '</span>' + esc(q.note) + '</p>' : '') + '</div></details></article>'
+    }).join('')
+    return out
   }
 
   function questionBlock(it) {
@@ -195,6 +212,34 @@
     return html
   }
 
+  function numbered(code, marked) {
+    return '<pre class="lines"><code>' + code.split('\n').map(function (line, i) {
+      return '<span class="ln' + (marked.indexOf(i + 1) >= 0 ? ' hit' : '') + '"><i>' + (i + 1) + '</i>' + esc(line) + '</span>'
+    }).join('\n') + '</code></pre>'
+  }
+
+  function bugBody(it) {
+    var s = st(it.slug)
+    var open = !!s.shown
+    var html = (it.context ? '<div class="context">' + md(it.context) + '</div>' : '') +
+      '<div class="question">' + esc(T.bugAsk) + '</div>' + numbered(it.code, open ? it.bugLines : [])
+    if (!open) {
+      if (it.hint && s.hint) html += '<p class="hint">' + esc(T.hint) + ': ' + esc(it.hint) + '</p>'
+      return html + '<div class="rate">' + (it.hint && !s.hint ? '<button data-act="hint" data-slug="' + esc(it.slug) + '">' + esc(T.hint) + '</button>' : '') +
+        '<button class="primary" data-act="show-bug" data-slug="' + esc(it.slug) + '">' + esc(T.showAnswer) + '</button></div>'
+    }
+    html += '<div class="result bad">' + esc(T.bugIs) + ' (' + esc(T.bugLines) + ' ' + esc(it.bugLines.join(', ')) + '): ' + esc(it.answer) + '</div>' +
+      '<div class="explanation">' + md(it.explanation) + '</div>'
+    if (it.fixedCode) html += '<div class="label">' + esc(T.fixed) + '</div>' + md('```' + (it.lang || '') + '\n' + it.fixedCode + '\n```')
+    if (typeof s.correct !== 'boolean') {
+      html += '<div class="rate"><button data-act="rate" data-slug="' + esc(it.slug) + '" data-v="0">' + esc(T.notFound) + '</button>' +
+        '<button class="primary" data-act="rate" data-slug="' + esc(it.slug) + '" data-v="1">' + esc(T.found) + '</button></div>'
+    } else {
+      html += '<div class="result ' + (s.correct ? 'ok' : 'bad') + '">' + esc(s.correct ? T.found : T.notFound) + '</div>'
+    }
+    return html + extras(it)
+  }
+
   function extras(it) {
     return (it.evidence ? '<div class="evidence"><span class="label">' + esc(T.evidence) + '</span> <code>' + esc(it.evidence) + '</code></div>' : '') +
       sources(it.sources)
@@ -203,7 +248,7 @@
   function itemCard(it) {
     var s = state.items[it.slug] || {}
     var mark = typeof s.correct === 'boolean' ? (s.correct ? '<span class="mark ok">✓</span>' : '<span class="mark bad">✗</span>') : ''
-    var body = it.kind === 'QUIZ' ? quizBody(it) : it.kind === 'ORDER' ? orderBody(it) : scenarioBody(it)
+    var body = it.kind === 'QUIZ' ? quizBody(it) : it.kind === 'ORDER' ? orderBody(it) : it.kind === 'BUG' ? bugBody(it) : scenarioBody(it)
     return '<article class="item" id="item-' + esc(it.slug) + '"><div class="item-head">' + mark +
       chip(T.kind[it.kind] || it.kind, 'kind') + chip(T.category[it.category] || it.category, 'cat cat-' + esc(it.category)) +
       chip(it.level, 'level') + '<h3>' + esc(it.title) + '</h3></div>' + body + '</article>'
@@ -228,7 +273,7 @@
 
   function render() {
     var scrollY = window.scrollY
-    var body = view.tab === 'story' ? storyTab() : view.tab === 'topics' ? topicsTab() : view.tab === 'words' ? wordsTab() : practiceTab()
+    var body = view.tab === 'story' ? storyTab() : view.tab === 'topics' ? topicsTab() : view.tab === 'words' ? wordsTab() : view.tab === 'interview' && PACK.interview ? interviewTab() : practiceTab()
     app.innerHTML = header() + tabs() + '<main>' + body + '</main>' +
       '<footer>' + esc(T.generated) + ' · ' + esc(PACK.id) + ' · rev ' + esc(PACK.revision) + '</footer>'
     window.scrollTo(0, scrollY)
@@ -254,6 +299,10 @@
     } else if (act === 'reveal' && it) {
       s.open = s.open || []
       s.open.push(Number(b.dataset.step))
+    } else if (act === 'hint' && it) {
+      s.hint = true
+    } else if (act === 'show-bug' && it) {
+      s.shown = true
     } else if (act === 'rate' && it) {
       s.correct = b.dataset.v === '1'
     } else if (act === 'filter') {

@@ -1,6 +1,6 @@
 {
   "name": "journey-lessons",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Turns the work Claude just did in your project into a lesson: why each choice was made, what broke and how it was fixed, how it was checked, and 'what would you do if…' questions with answer options. Saves a self-contained HTML quiz page, or a file encrypted for the Journey study app. Sends nothing over the network.",
   "author": {
     "name": "aFeruz",
@@ -48,11 +48,50 @@
       "min": 1,
       "max": 50
     },
+    "ask_first": {
+      "type": "boolean",
+      "title": "Ask before writing a lesson",
+      "description": "Instead of writing the lesson right away, Claude asks one short question after the task and writes it only if you say yes.",
+      "default": false
+    },
+    "think_first": {
+      "type": "boolean",
+      "title": "Think first",
+      "description": "Before a coding task Claude asks how you would approach it, then compares your plan with what it did. Slower, but you learn more.",
+      "default": false
+    },
+    "lesson_size": {
+      "type": "string",
+      "title": "Lesson size",
+      "description": "full: 8–20 questions with long explanations. short: 5–6 questions, quicker and cheaper.",
+      "default": "full",
+      "options": [
+        "full",
+        "short"
+      ]
+    },
+    "writer_model": {
+      "type": "string",
+      "title": "Model that writes the lesson",
+      "description": "main: the model you are working with writes the lesson. sonnet or haiku: it hands the facts to a cheaper model that writes the questions (lower cost, simpler explanations).",
+      "default": "main",
+      "options": [
+        "main",
+        "sonnet",
+        "haiku"
+      ]
+    },
     "journey_key": {
       "type": "string",
       "title": "Journey key (optional)",
       "description": "Key from Journey → Sozlamalar → Claude plugin (starts with jlk1_). When set, every lesson is saved only as an encrypted .journey file that just your Journey app can open. Leave empty to get plain JSON and an HTML page.",
       "default": ""
+    },
+    "neutral_names": {
+      "type": "boolean",
+      "title": "Neutral file names",
+      "description": "Name encrypted lessons lesson-<code>.journey instead of <project>-<date>-<task>.journey, so the file name says nothing about your work (useful when the lesson folder is in a cloud drive).",
+      "default": false
     }
   }
 }
